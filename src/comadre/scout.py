@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
@@ -33,7 +34,9 @@ Te paso resultados de un buscador. Quédate solo con lo que le sirve de verdad a
 aprovechar: eventos, capacitaciones, ferias o convocatorias que aún no pasan (o siguen abiertas), bonos o ayudas a los
 que pueden aplicar, y alertas (lluvias, inundaciones) que les toquen. Debe ser en Ecuador y, salvo convocatorias
 nacionales, en Los Ríos o cerca. Descarta noticias viejas, de otros países, opinión, publicidad y lo que ya pasó.
-Mejor ninguno que uno dudoso.
+Mejor ninguno que uno dudoso. Si varios resultados cuentan lo mismo (el mismo bono, la misma feria), devuelve uno solo,
+el más completo. No repitas lo que ya les conté este mes:
+{already}
 
 Responde solo JSON: {{"items": [{{"i": <número del resultado>, "titulo": "<máx. 70 caracteres, claro para una
 agricultora>", "fecha": "AAAA-MM-DD o vacío si no se sabe", "lugar": "<dónde, o vacío>", "por_que": "<una línea: qué es
@@ -82,13 +85,14 @@ def _llm(app: App, system: str, content: str) -> str:
 def pick(app: App, candidates: list[dict]) -> list[dict]:
     listing = "\n".join(f"[{i}] {c['date']} · {c['title']} · {c['source'] or urlparse(c['url']).netloc}\n{c['snippet']}"
                         for i, c in enumerate(candidates))
-    raw = _llm(app, PROMPT.format(place=settings(app)["place"], today=app.today.isoformat()), listing)
+    told = "\n".join(f"- {f['titulo']}" for f in recent(app)) or "(nada todavía)"
+    raw = _llm(app, PROMPT.format(place=settings(app)["place"], today=app.today.isoformat(), already=told), listing)
     try:
         items = json.loads(raw[raw.find("{"):raw.rfind("}") + 1]).get("items") or []
     except ValueError:
         log.warning("el modelo no devolvió JSON: %s", raw[:200])
         return []
-    kept = []
+    kept, seen = [], [_words(f["titulo"]) for f in recent(app)]
     for item in items:
         i = item.get("i")
         if not isinstance(i, int) or not 0 <= i < len(candidates) or not item.get("titulo"):
@@ -99,10 +103,18 @@ def pick(app: App, candidates: list[dict]) -> list[dict]:
                 continue
         except ValueError:
             when = ""
+        words = _words(item["titulo"])
+        if any(len(words & other) >= 0.6 * min(len(words), len(other)) for other in seen):
+            continue  # the same news from another outlet
+        seen.append(words)
         kept.append({**candidates[i], "title": str(item["titulo"])[:90], "when_on": when,
                      "place": str(item.get("lugar") or "")[:60], "why": str(item.get("por_que") or "")[:200],
                      "kind": item.get("tipo") if item.get("tipo") in KINDS else "evento"})
     return kept
+
+
+def _words(title: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", title.lower()) if len(w) > 3}
 
 
 def line(find) -> str:

@@ -43,7 +43,7 @@ CALLS_COMADRE_RE = re.compile(r"\bcomadr\w*")
 GROUP_HEADER = "[{name} te escribe en el grupo de la comunidad]"
 FAILED = "⚠️ Algo falló de mi lado; inténtalo otra vez en un rato."
 HERMES_NOTICE_RE = re.compile(
-    r"\s*(?:💾\s|💡\s*First-time tip|[↪⏩⏳⚡]️?\s*(?:Redirected|Steered|Queued for|Interrupting|"
+    r"\s*(?:💾\s|📬\s*No home channel|💡\s*First-time tip|[↪⏩⏳⚡]️?\s*(?:Redirected|Steered|Queued for|Interrupting|"
     r"Ejecución actual redirigida|Redirigido a la ejecución|En cola para el siguiente|Interrumpiendo la tarea))")
 _HEARD = {}
 _TASKS = set()

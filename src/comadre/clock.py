@@ -63,6 +63,11 @@ def tick(app: App) -> list[str]:
             log.error("%s: %s", name, exc)
         except Exception:
             log.exception("%s falló", name)
+    try:
+        from comadre import demo
+        demo.autopilot(app)
+    except Exception:
+        log.exception("la demo no respondió sus encuestas")
     return ran
 
 

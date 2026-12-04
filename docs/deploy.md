@@ -36,4 +36,9 @@ The next boot copies it into `secrets.env`.
 - `comadre remoto logs` and `comadre remoto logs gateway -n 200`.
 - `comadre remoto run comadre resumen`: the week's summary as it would go out.
 - The demo community: `comadre remoto run comadre demo` and `comadre remoto run comadre simular`. Only on an empty
-  community: the demo never touches a registered one.
+  community: the demo never touches a registered one. While it exists, its people answer their polls live (the clock
+  does it), so the leader sees a working week. `comadre remoto run comadre demo --borrar` removes it before the real
+  community starts.
+- `comadre remoto run comadre lideresa <phone> "<name>"`: another person takes the leader role.
+- `comadre remoto run comadre perfil`: sets the number's WhatsApp photo (`hermes/whatsapp/comadre.png`) and name
+  («Comadre»), through the bridge's `/comadre-profile` route that `comadre hermes` adds.

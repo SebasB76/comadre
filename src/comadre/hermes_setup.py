@@ -22,7 +22,8 @@ from pathlib import Path
 
 import yaml
 
-from comadre.config import REPO_ROOT, config_path, data_dir, hermes_root, load_config, load_secrets, secrets_path, update_secrets
+from comadre.config import (REPO_ROOT, config_path, data_dir, hermes_root, load_config, load_secrets,
+                            normalize_phone, secrets_path, update_secrets)
 
 MARKER = "Generado por `comadre hermes`: se sobrescribe en cada arranque"
 TEMPLATES = REPO_ROOT / "hermes"
@@ -113,6 +114,10 @@ def setup() -> list[str]:
     if test.get("whatsapp_puente"):  # E2E: the stand-in bridge already running on its own port
         managed["whatsapp"]["bridge_port"] = int(str(test["whatsapp_puente"]).rsplit(":", 1)[1])
         managed["whatsapp"]["bridge_script"] = str(test["whatsapp_script"])
+    else:
+        launcher = _bridge_launcher(root)
+        if launcher:
+            managed["whatsapp"]["bridge_script"] = str(launcher)
     config_file = root / "config.yaml"
     current = yaml.safe_load(config_file.read_text(encoding="utf-8")) if config_file.exists() else {}
     current = current if isinstance(current, dict) else {}
@@ -122,7 +127,8 @@ def setup() -> list[str]:
     merged.get("whatsapp", {}).pop("group_allowed_chats", None)
     if not test.get("whatsapp_puente"):
         merged.get("whatsapp", {}).pop("bridge_port", None)
-        merged.get("whatsapp", {}).pop("bridge_script", None)
+        if "bridge_script" not in managed["whatsapp"]:
+            merged.get("whatsapp", {}).pop("bridge_script", None)
     plugins = merged.setdefault("plugins", {})
     enabled = [p for p in (plugins.get("enabled") or []) if p in (PLUGIN,)]
     plugins["enabled"] = enabled + ([PLUGIN] if PLUGIN not in enabled else [])
@@ -135,8 +141,10 @@ def setup() -> list[str]:
               "WHATSAPP_REQUIRE_MENTION": "true", **{k: os.environ[k] for k in MODEL_KEYS if os.environ.get(k)}}
     if paired:
         dotenv["WHATSAPP_ENABLED"] = "true"
-    if update_secrets(dotenv, remove=("WHATSAPP_ALLOWED_USERS", "WHATSAPP_HOME_CHANNEL",
-                                      "WHATSAPP_GROUP_ALLOWED_USERS"), path=root / ".env"):
+    leader = secrets.get("COMADRE_LIDERESA") or os.environ.get("COMADRE_LIDERESA", "")
+    if leader:  # without a home channel Hermes tells the chat, in English, to set one
+        dotenv["WHATSAPP_HOME_CHANNEL"] = normalize_phone(leader, cfg.country)
+    if update_secrets(dotenv, remove=("WHATSAPP_ALLOWED_USERS", "WHATSAPP_GROUP_ALLOWED_USERS"), path=root / ".env"):
         done.append(".env")
 
     values = {"MARKER": MARKER, "BOT": bot, "ENV": json.dumps(env), "COMMUNITY": cfg.name,
@@ -154,6 +162,17 @@ def setup() -> list[str]:
     if not paired:
         done.append("⚠ WhatsApp sin vincular")
     return done
+
+
+def _bridge_launcher(root: Path) -> Path | None:
+    """Comadre's launcher next to Hermes' bridge.js (bridge.js plus POST /comadre-profile); None before the bridge
+    is installed."""
+    for bridge in (root / "scripts" / "whatsapp-bridge", root / "hermes-agent" / "scripts" / "whatsapp-bridge"):
+        if (bridge / "bridge.js").exists():
+            for name in ("comadre-bridge.js", "profile.js"):
+                _write(bridge / name, (TEMPLATES / "whatsapp" / name).read_text(encoding="utf-8"))
+            return bridge / "comadre-bridge.js"
+    return None
 
 
 def _reload_plugins(root: Path) -> None:

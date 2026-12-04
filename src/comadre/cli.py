@@ -10,12 +10,13 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 import requests
 
 from comadre import assembly, clock, daycare, demo, harvest, hermes_setup, metrics, panel, people, polls, remote, tools
 from comadre.app import App, short_date
-from comadre.config import ConfigError, bridge_url, data_dir, load_secrets
+from comadre.config import ConfigError, bridge_url, data_dir, load_secrets, update_secrets
 
 HELP = {
     people.LEADER: ("Soy Comadre 🔥 Te ayudo con el fogón, la guardería y la cosecha. Háblame normal o mándame un audio: "
@@ -115,6 +116,18 @@ def note_attachment(senders: list[str], path: str) -> None:
     file.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
 
 
+def hand_over(app: App, phone: str, name: str, family: str = "") -> str:
+    """The leader role goes to `phone`; whoever held it keeps their other roles."""
+    new = people.add(app.store, app.now, None, name, phone, [people.LEADER, people.WOMAN], family, app.cfg.country)
+    for old in people.active(app.store, people.LEADER):
+        if old["id"] != new["id"]:
+            roles = [r for r in people.roles_of(old) if r != people.LEADER] or [people.WOMAN]
+            app.store.run("UPDATE people SET roles = ? WHERE id = ?", ",".join(roles), old["id"])
+            app.store.log(app.now, None, "leader.handover", old=old["id"], new=new["id"])
+    update_secrets({"COMADRE_LIDERESA": new["phone"], "COMADRE_LIDERESA_NOMBRE": name})
+    return f"{name} es la lideresa. En el próximo arranque Comadre la nombra así en su forma de hablar."
+
+
 def doctor(app: App) -> dict:
     try:
         bridge = requests.get(f"{bridge_url()}/health", timeout=3).json().get("status", "?")
@@ -161,8 +174,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--puerto", type=int, default=8787)
     p.add_argument("--nueva-clave", action="store_true")
     p.add_argument("--clave-agente", action="store_true")
-    p = sub.add_parser("demo", help="crea la comunidad de ejemplo")
+    p = sub.add_parser("demo", help="crea la comunidad de ejemplo (--borrar la quita)")
     p.add_argument("--roles", default="lideresa,socia")
+    p.add_argument("--borrar", action="store_true")
+    p = sub.add_parser("lideresa", help="pasa el rol de lideresa a otra persona")
+    p.add_argument("telefono")
+    p.add_argument("nombre")
+    p.add_argument("--familia", default="")
+    p = sub.add_parser("perfil", help="la foto y el nombre del número de WhatsApp")
+    p.add_argument("--nombre", default="Comadre")
+    p.add_argument("--foto", default=str(Path(__file__).resolve().parents[2] / "hermes" / "whatsapp" / "comadre.png"))
     p = sub.add_parser("simular", help="vive los últimos días de la demo")
     p.add_argument("--dias", type=int, default=6)
     sub.add_parser("resumen")
@@ -233,6 +254,19 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             panel.serve(args.host, args.puerto)
             return 0
+        if args.cmd == "demo" and args.borrar:
+            with App.open() as app:
+                print(demo.wipe(app))
+            return 0
+        if args.cmd == "lideresa":
+            with App.open() as app:
+                print(hand_over(app, args.telefono, args.nombre, args.familia))
+            return 0
+        if args.cmd == "perfil":
+            response = requests.post(f"{bridge_url()}/comadre-profile", json={"name": args.nombre,
+                                     "imagePath": args.foto}, timeout=60)
+            print(response.status_code, response.text)
+            return 0 if response.ok else 1
         if args.cmd == "demo":
             with App.open() as app:
                 secrets = load_secrets()

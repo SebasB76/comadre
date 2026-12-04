@@ -47,6 +47,15 @@ shift_check = "09:00"
 daycare_close = "14:00"
 shift_verify = "14:30"
 shift_reminder = "19:00"
+# Comadre looks on the internet for trainings, fairs, calls and alerts near the community, and posts what is new.
+scout = "12:30"
 # The weekly summary: the leader reviews it the day before the assembly, the group gets it that morning.
 leader_preview = "fri 18:00"
 assembly = "sat 08:00"
+
+[scout]
+# Where the community is and what Comadre searches for, every day, to find what could serve it.
+place = "Baba, Los Ríos"
+queries = ["Baba Los Ríos", "Los Ríos Ecuador agricultores", "capacitación productores de cacao Ecuador",
+           "mujeres rurales Ecuador convocatoria", "Heifer Ecuador", "feria cacao Ecuador", "MAG Ecuador agricultores",
+           "Los Ríos lluvias alerta"]

@@ -17,7 +17,7 @@ from comadre.config import load_secrets
 
 COMMUNITY = "community"
 SLUGS = {"harvest": "cosecha", "clock": "reloj", "panel": "panel", "daycare": "guarderia", "weigh": "pesar",
-         "assembly": "asamblea"}
+         "assembly": "asamblea", "finds": "novedades"}
 VIEWS = {slug: view for view, slug in SLUGS.items()}
 
 
@@ -55,7 +55,7 @@ def resolve(store, given: str):
 
 def allowed(who, view: str) -> bool:
     if who == COMMUNITY:
-        return view == "assembly"
+        return view in ("assembly", "finds")
     if who is None:
         return False
     if view == "harvest":
@@ -66,7 +66,7 @@ def allowed(who, view: str) -> bool:
         return people.has(who, people.CAREGIVER, people.LEADER)
     if view == "weigh":
         return people.has(who, people.MAN, people.LEADER)
-    return view in ("clock", "assembly")
+    return view in ("clock", "assembly", "finds")
 
 
 def link(app, person, view: str) -> str | None:
@@ -76,7 +76,7 @@ def link(app, person, view: str) -> str | None:
     if not base or not key() or view not in SLUGS:
         return None
     if person is None:
-        return f"{base}/v/c.{_sign(COMMUNITY, key())}/{SLUGS[view]}" if view == "assembly" else None
+        return f"{base}/v/c.{_sign(COMMUNITY, key())}/{SLUGS[view]}" if allowed(COMMUNITY, view) else None
     if not allowed(person, view):
         return None
     return f"{base}/v/{token(person['id'])}/{SLUGS[view]}"

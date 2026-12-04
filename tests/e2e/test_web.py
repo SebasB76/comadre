@@ -90,6 +90,10 @@ with App.open() as app:
     daycare.add_child(app, lead["id"], "Sofía Vera", "Vera", ["Carmen Vera, abuela"])
     kitchen.plan(app, app.today, 2)
     assembly.add_agreement(app, lead["id"], "Arreglar el techo de la cocina", "Juan Vera", app.today + timedelta(days=3))
+    app.store.run("INSERT INTO finds (url, title, when_on, place, why, kind, source, found_at, kept) VALUES "
+                  "(?, ?, ?, ?, ?, ?, ?, ?, 1)", "https://example.ec/taller-poda", "Taller de poda de cacao del MAG",
+                  (app.today + timedelta(days=5)).isoformat(), "Casa comunal", "Gratis, para productores de cacao.",
+                  "capacitacion", "Diario Los Ríos", app.now.isoformat())
 """], env=env, check=True)
 
         panel = subprocess.Popen([str(BIN), "panel", "--puerto", "0"], env=env, stdout=subprocess.PIPE, text=True)
@@ -103,7 +107,7 @@ with App.open() as app:
 
             links = {(view, who): local(comadre("enlace", view, *who.split())) for view, who in (
                 ("cosecha", "María Vera"), ("reloj", "María Vera"), ("reloj", "Juan Vera"), ("panel", "Rosa Bajaña"),
-                ("guarderia", "Alexandra Quimí"), ("pesar", "Juan Vera"), ("asamblea", ""))}
+                ("guarderia", "Alexandra Quimí"), ("pesar", "Juan Vera"), ("asamblea", ""), ("novedades", ""))}
 
             def get(url: str) -> tuple[int, str, bytes]:
                 try:
@@ -271,6 +275,8 @@ with App.open() as app:
             assert "$360" not in week and "María" not in week and "Salieron con alguien fuera de su lista" in week
             status, kind, body = get(links[("asamblea", "")].replace("/asamblea", "/audio"))
             assert status == 200 and kind == "audio/mpeg" and body == b"ID3fake"
+            news = page(links[("novedades", "")])
+            assert "Taller de poda de cacao del MAG" in news and "https://example.ec/taller-poda" in news, news[-800:]
             old = page(f"{base}/p/clave-panel-web")
             assert "Fogón Común" in old and "Sofía Vera" in old and "fuera de su lista" in old
             assert json.loads(page(f"{base}/p/clave-panel-web/datos.json"))["comunidad"] == "Fogón Común"

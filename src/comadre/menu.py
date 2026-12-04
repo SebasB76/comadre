@@ -63,8 +63,9 @@ def on_visit(app: App, key: str, phone: str) -> str | None:
     if key == "unirme":
         lead = people.leader(app.store)
         if lead:
-            app.msg.text(lead, f"🙋 El número +{phone} quiere ser parte del {app.cfg.name}. Si es de la comunidad, "
-                               "dime su nombre, su rol y su familia y lo registro.")
+            number = f"El número +{phone}" if "@" not in phone else "Alguien que WhatsApp no me deja ver su número"
+            app.msg.text(lead, f"🙋 {number} quiere ser parte del {app.cfg.name}. Si es de la comunidad, dime su "
+                               "nombre, su número, su rol y su familia y lo registro.")
         app.store.log(app.now, None, "visit.join", phone=phone)
         return "🙌 Listo, le avisé a la lideresa. Ella te registra y ahí te empiezo a avisar lo tuyo."
     return None

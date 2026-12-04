@@ -79,6 +79,14 @@ RULES = [
 def script(req: dict) -> dict:
     messages = req.get("messages") or []
     last = messages[-1] if messages else {}
+    if "resultados de un buscador" in flatten((messages or [{}])[0].get("content")):
+        return {"content": json.dumps({"items": [
+            {"i": 0, "titulo": "Taller de poda de cacao del MAG", "fecha": "2026-12-12", "lugar": "Casa comunal de Baba",
+             "por_que": "Gratis, para productores de cacao de Baba.", "tipo": "capacitacion"},
+            {"i": 2, "titulo": "Bono de Contingencia por las lluvias", "fecha": "", "lugar": "Baba",
+             "por_que": "Las familias afectadas lo cobran hasta el 31 de diciembre.", "tipo": "bono"},
+            {"i": 3, "titulo": "Feria del cacao de Vinces", "fecha": "2026-11-20", "lugar": "Vinces",
+             "por_que": "Feria de cacao.", "tipo": "feria"}]})}
     if last.get("role") == "tool":
         result = re.sub(r"<[^>]+>", "", flatten(last.get("content")))
         lines = [x for x in result.splitlines() if x.strip() and not x.startswith("The following content")]
@@ -146,6 +154,7 @@ def test_comadre(tmp_path: Path):
         env.update({"HOME": str(home), "COMADRE_DATA": str(data), "COMADRE_CONFIG": str(config_file),
                     "COMADRE_SECRETS": str(secrets), "COMADRE_HERMES_ROOT": str(root), "COMADRE_BRIDGE": wa.base,
                     "COMADRE_NOW": NOW, "COMADRE_TTS": "off", "COMADRE_PROVIDER": "fakellm", "COMADRE_MODEL": "fake",
+                    "COMADRE_LLM_URL": f"{llm.base}/v1", "COMADRE_SCOUT_RESULTS": str(REPO / "tests" / "e2e" / "fixtures" / "scout.json"),
                     "HERMES_STATE_DB_GUARD_BYPASS": "1", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"})
         if (Path.home() / ".hermes" / "tools").is_dir():
             env["HERMES_RUNTIME_DIR"] = str(Path.home() / ".hermes" / "tools")
@@ -321,6 +330,12 @@ def test_comadre(tmp_path: Path):
             n = len(wa.sent)
             assert "group_morning" in comadre("reloj", now="2026-12-04T06:45:30")
             said(GROUP, n, "Buenos días")
+            n = len(wa.sent)
+            assert "scout" in comadre("reloj", now="2026-12-04T12:30:30")
+            found = said(GROUP, n, "Hoy encontré 2 cosas")
+            assert "Taller de poda de cacao del MAG* · sábado 12 dic" in found and "Bono de Contingencia" in found, found
+            assert "Leioa" not in found and "Vinces" not in found, "lo de otro país y lo que ya pasó no salen"
+            assert "nada nuevo" in comadre("buscar", now="2026-12-04T15:00:00"), "lo ya visto no se repite"
 
             # 9. the assembly
             n = len(wa.sent)

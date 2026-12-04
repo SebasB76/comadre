@@ -27,6 +27,7 @@ Comadre es una más del grupo: lee todo, habla poco y solo cuando hace falta.
 | 7:30 | Pregunta a cada familia cuántos almuerzan |
 | 9:00 | Si alguien no confirmó su turno, pregunta en el grupo quién cubre (el primero que toca se lo queda) y te avisa |
 | 10:00 | Les dice a las cocineras cuántos almuerzos hay |
+| 12:30 | En el grupo: lo nuevo que encontró en internet cerca de la comunidad (capacitaciones, ferias, convocatorias, bonos, alertas), con un botón para verlo |
 | 14:00 | Avisa si todavía quedan niños en la guardería |
 | 14:30 | Las cocineras marcan quién cumplió su turno |
 | 17:30 | En el grupo: gracias a quienes cumplieron, cuántos almuerzos y niños hubo, quiénes confirmaron su plata y lo de mañana |

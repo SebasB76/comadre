@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from comadre import assembly, daycare, harvest, kitchen, metrics, people, web
+from comadre import assembly, daycare, harvest, kitchen, metrics, people, scout, web
 from comadre.app import day_name, hhmm, money, qq, short_date
 from comadre.config import ConfigError, data_dir
 from comadre.web.member import _comparison
@@ -357,3 +357,25 @@ def assembly_page(ctx: Ctx) -> str:
 def assembly_act(ctx: Ctx, data: dict) -> str:
     raise ConfigError("Esta página es solo para mirar.")
 
+
+
+FIND_LABEL = {"evento": "Evento", "capacitacion": "Capacitación", "convocatoria": "Convocatoria", "bono": "Bono o ayuda",
+              "alerta": "Alerta", "feria": "Feria"}
+
+
+def finds_page(ctx: Ctx) -> str:
+    finds = scout.recent(ctx.app)
+    body = [f'<div class="hero wide"><p>Lo que Comadre encontró cerca de la comunidad</p><div class="big">'
+            f'{len(finds)} {"novedad" if len(finds) == 1 else "novedades"}</div><p>Eventos, capacitaciones, ferias, '
+            "bonos y avisos de este mes. Si quieren ir a algo, díganle a Comadre en el grupo y lo anota.</p></div>"]
+    for f in finds:
+        when = short_date(date.fromisoformat(f["fecha"])) if f["fecha"] else ""
+        meta = " · ".join(x for x in (when, f["lugar"], f["fuente"]) if x)
+        body.append(card(f["titulo"], "calendar" if f["fecha"] else "bell",
+                         f'<p>{pill("bad" if f["tipo"] == "alerta" else "ok", FIND_LABEL.get(f["tipo"], "Novedad"))}</p>'
+                         f'<p>{e(f["por_que"])}</p><p class="muted small">{e(meta)}</p>'
+                         f'<a class="btn ghost" href="{e(f["url"])}" target="_blank" rel="noopener">'
+                         f'{icon("next")}Leer más</a>'))
+    if not finds:
+        body.append(card("Nada nuevo por ahora", "search", '<p class="empty">Cada día busco de nuevo.</p>'))
+    return page("Novedades", ctx.app.cfg.name, "".join(body))

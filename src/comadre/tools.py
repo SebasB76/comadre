@@ -12,7 +12,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
-from comadre import assembly, community, daycare, harvest, kitchen, metrics, people
+from comadre import assembly, community, daycare, harvest, kitchen, metrics, people, scout
 from comadre.app import App, short_date
 from comadre.config import ConfigError, data_dir
 from comadre.mcp_server import Server, Tool, ToolError
@@ -235,6 +235,9 @@ def build(session: Session) -> Server:
     def events(app, actor, a):
         return community.upcoming(app)
 
+    def findings(app, actor, a):
+        return scout.recent(app)
+
     def survey(app, actor, a):
         sent = metrics.survey_send(app, actor["id"], a.get("period", "antes"))
         return f"Le mandé las dos preguntas del reloj de 24 horas a {sent} socias."
@@ -328,6 +331,8 @@ def build(session: Session) -> Server:
         tool("cancel_event", "Cancel an event by its id (see events); the group is told.", (LEADER,), cancel_event,
              {"event_id": S}, ["event_id"]),
         tool("events", "The coming community events.", everyone, events, read_only=True),
+        tool("findings", "What Comadre found on the internet this month near the community (trainings, fairs, calls, "
+             "bonuses, alerts), with its link.", everyone, findings, read_only=True),
         tool("send_survey", "Send the «24-hour clock» survey to every woman: period antes (week 0) or despues.",
              (LEADER,), survey, {"period": S}),
         tool("hours_recovered", "Hours the women got back that week, the survey before and after, and the paid "

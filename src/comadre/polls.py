@@ -26,7 +26,7 @@ def vote(app: App, poll_id: str, selected: list[str], *senders: str) -> list[str
     if poll is not None and voter is None and poll["kind"] == "visit" and senders:
         label = next(iter(selected), "")
         action = json.loads(poll["options"]).get(label, "")
-        phone = next((s for s in senders if s.isdigit() and len(s) <= 13), senders[0])
+        phone = people.contact(senders)
         reply = menu.on_visit(app, action.split(":", 1)[-1], phone) if action.startswith("visit:") else None
         return [reply] if reply else []
     if poll is None or voter is None:
@@ -61,7 +61,7 @@ def tally(app: App, poll_id: str, votes: list[list]) -> list[str]:
     for label, aliases in votes:
         voter = people.by_sender(app.store, *aliases)
         if voter is None:
-            phone = next((a for a in aliases if a.isdigit() and len(a) <= 13), "")
+            phone = people.contact(aliases)
             if phone and not app.store.one("SELECT 1 FROM log WHERE action = 'visit.vote' AND details = ?",
                                            json.dumps({"poll": poll_id, "phone": phone})):
                 app.store.log(app.now, None, "visit.vote", poll=poll_id, phone=phone)

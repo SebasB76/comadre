@@ -23,6 +23,8 @@ same Coolify app, the same WhatsApp number and the same model key. None of the E
   cannot fake it.
 - What Comadre posts in the group on her own (`community.py`): the day's shifts and events at 6:45, thanks and
   tomorrow at 17:30, a «¿Quién cubre?» poll when a shift is free, event announcements. Never one person's money.
+- What Comadre finds on her own (`scout.py`, 12:30, `comadre buscar` by hand): `[scout]` queries go to a search engine
+  (ddgs), the model keeps what is real, ahead and near, and what is new goes to the group with the «novedades» page.
 - The model's tools are `comadre mcp` (`src/comadre/tools.py`). Each tool checks the caller's roles.
 - What happens at a set time runs in the s6 service `comadre-reloj` (`clock.py`), never through the model. Each job
   runs once per slot (the `fired` table).

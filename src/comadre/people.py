@@ -108,6 +108,13 @@ def _lid_phone(lid: str) -> str:
         return ""
 
 
+def contact(senders) -> str:
+    """Where to answer a stranger: their number, or their LID chat when WhatsApp hides the number (new contacts)."""
+    bare = [str(s).split("@")[0].split(":")[0] for s in senders if s]
+    phone = next((s for s in bare if s.isdigit() and len(s) <= 13), "")
+    return phone or next((f"{s}@lid" for s in bare if s.isdigit()), "")
+
+
 def by_sender(store: Store, *user_ids: str):
     """The person behind a WhatsApp sender (a phone JID or a LID), or None for a stranger."""
     for user_id in user_ids:

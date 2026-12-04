@@ -14,7 +14,8 @@ from pathlib import Path
 
 import requests
 
-from comadre import assembly, clock, demo, hermes_setup, menu, metrics, panel, people, polls, remote, tools, web
+from comadre import (assembly, clock, demo, hermes_setup, menu, metrics, panel, people, polls, remote, scout, tools,
+                     web)
 from comadre.app import App, short_date
 from comadre.config import ConfigError, bridge_url, data_dir, load_secrets, update_secrets
 
@@ -35,7 +36,7 @@ def ensure_leader(app: App) -> None:
 def command(app: App, name: str, rest: str, senders: list[str]) -> dict:
     who = people.by_sender(app.store, *senders)
     if who is None:
-        phone = next((s for s in senders if s.isdigit() and len(s) <= 13), "")
+        phone = people.contact(senders)
         return menu.send_visitor(app, phone) if name == "visita" and phone else {}
     if name == "reloj" and people.has(who, people.LEADER) and rest:
         return {"respuesta": f"Le mandé el reloj de 24 horas a {metrics.survey_send(app, who['id'], rest)} socias."}
@@ -132,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--remitente", action="append", default=[])
     p = sub.add_parser("reloj", help="lo programado: --servicio (s6) o una vuelta")
     p.add_argument("--servicio", action="store_true")
+    sub.add_parser("buscar", help="busca ya lo que hay cerca de la comunidad y lo manda al grupo")
     p = sub.add_parser("panel")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--puerto", type=int, default=8787)
@@ -209,6 +211,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "adjunto":
             note_attachment(args.remitente, args.ruta)
             return out({})
+        if args.cmd == "buscar":
+            with App.open() as app:
+                print("mandé lo nuevo al grupo" if scout.run(app) else "nada nuevo (o el grupo no está activo)")
+            return 0
         if args.cmd == "reloj":
             if args.servicio:
                 clock.serve()

@@ -8,6 +8,7 @@ dependencies = [
     "requests>=2.31",
     "PyYAML>=6.0",
     "edge-tts==7.3.1",
+    "ddgs>=9.6",
 ]
 
 [project.scripts]

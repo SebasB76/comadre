@@ -12,7 +12,7 @@ import os
 import time
 from datetime import datetime, timedelta
 
-from comadre import assembly, community, daycare, harvest, kitchen
+from comadre import assembly, community, daycare, harvest, kitchen, scout
 from comadre.app import App
 from comadre.whatsapp import SendError
 
@@ -39,6 +39,7 @@ JOBS = {
     "assembly": assembly.send,
     "group_morning": community.morning,
     "group_evening": community.evening,
+    "scout": scout.run,
 }
 
 

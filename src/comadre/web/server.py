@@ -29,6 +29,7 @@ PAGES = {
     "daycare": (roll.daycare_page, roll.daycare_act),
     "weigh": (scale.weigh_page, scale.weigh_act),
     "assembly": (leader.assembly_page, leader.assembly_act),
+    "finds": (leader.finds_page, leader.assembly_act),
 }
 HOME_ORDER = ("panel", "daycare", "weigh", "harvest", "clock", "assembly")
 KEEP = {"clock"}  # the clock keeps its painting on screen after saving

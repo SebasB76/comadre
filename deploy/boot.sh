@@ -28,7 +28,7 @@ update_secrets({k: v for k, v in carry.items() if v})
 print(f"[comadre] de Vinci: {', '.join(k for k, v in carry.items() if v) or 'nada'}")
 EOF
   for item in vinci profiles sessions skills cron memories SOUL.md state.db state.db-wal state.db-shm kanban.db \
-              shared-state.db plugins; do
+              shared-state.db plugins pending_messages; do
     [ -e "/opt/data/$item" ] && mv "/opt/data/$item" "$ARCHIVE/$item"
   done
   cp /opt/data/config.yaml "$ARCHIVE/config.yaml" 2>/dev/null

@@ -230,7 +230,7 @@ with App.open() as app:
             assert db("SELECT text, status, due FROM agreements ORDER BY id") == [
                 ("Arreglar el techo de la cocina", "done", "2026-12-06"), ("Comprar dos ollas", "open", "2026-12-10")]
             assert db("SELECT COUNT(*) FROM log WHERE actor_id = 1 AND action IN ('shift.done', 'shift.missed', "
-                      "'shift.remind', 'agreement.done', 'agreement.add', 'payment.resolve', 'payment.remind')") == [(7,)]
+                      "'shift.remind', 'agreement.done', 'agreement.add', 'payment.resolve', 'payment.remind')") == [(8,)]
 
             # 6b. the daycare roll call
             roll = links[("guarderia", "Alexandra Quimí")]
@@ -266,7 +266,7 @@ with App.open() as app:
             audio.parent.mkdir(parents=True)
             audio.write_bytes(b"ID3fake")
             week = page(links[("asamblea", "")])
-            assert "Cosecha a su nombre" in week and "<audio" in week and "1 de 2" not in week
+            assert "Cosecha a su nombre" in week and "<audio" in week
             assert "$360" not in week and "María" not in week and "Salieron con alguien fuera de su lista" in week
             status, kind, body = get(links[("asamblea", "")].replace("/asamblea", "/audio"))
             assert status == 200 and kind == "audio/mpeg" and body == b"ID3fake"

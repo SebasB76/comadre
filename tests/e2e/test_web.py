@@ -68,7 +68,8 @@ def test_web(tmp_path: Path):
                 conn.close()
 
         def texts(phone: str, since: int) -> list[str]:
-            return [m.get("message") or "" for m in wa.messages_to(jid(phone), since)]
+            return [(m.get("message") or "") + (f"\n[{m['buttonText']}] {m['url']}" if m.get("url") else "")
+                    for m in wa.messages_to(jid(phone), since)]
 
         def said(phone: str, since: int, needle: str) -> str:
             found = next((t for t in texts(phone, since) if needle in t), None)
@@ -163,7 +164,7 @@ with App.open() as app:
             (photo,), = db("SELECT path FROM evidence WHERE kind = 'delivery' AND ref_id = 1")
             assert Path(photo).read_bytes().startswith(b"\xff\xd8")
             receipt = said(MARIA, n, "Recibo #1")
-            assert f"Mira tu cosecha: {SITE}/v/" in receipt and receipt.endswith("/cosecha")
+            assert f"[Ver mi cosecha] {SITE}/v/" in receipt and receipt.endswith("/cosecha")
             post(weigh, {"act": "delivery", "woman": "", "crop": "cacao", "quintales": "1"}, ok=False)
             n = len(wa.sent)
             assert "Venta #1" in post(weigh, {"act": "sale", "crop": "cacao", "quintales": "3", "price": "120",
@@ -172,7 +173,7 @@ with App.open() as app:
             assert Path(evidence).is_file()
             pay = next(p for p in wa.polls_to(jid(MARIA), n) if "Te llegó la plata" in p["question"])
             assert "$360.00" in pay["question"]
-            said(MARIA, n, "Mira tu cosecha: " + SITE)
+            said(MARIA, n, "[Ver mi cosecha] " + SITE)
 
             # 3. her answer from her page, like her vote
             mine = page(maria)
@@ -281,5 +282,5 @@ with App.open() as app:
 
         n = len(wa.sent)
         assert "leader_preview" in comadre("reloj", now="2026-12-04T18:00:30")
-        links_text = said(LEADER, n, "Tu panel, para revisar")
-        assert f"{SITE}/v/1." in links_text and f"{SITE}/v/c." in links_text and "/asamblea" in links_text
+        assert f"[Abrir mi panel] {SITE}/v/1." in said(LEADER, n, "Tu panel, para revisar")
+        assert said(LEADER, n, "La página de la asamblea").endswith("/asamblea")

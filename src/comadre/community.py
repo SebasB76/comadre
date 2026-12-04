@@ -90,6 +90,11 @@ def evening(app: App) -> bool:
     if not lines:
         return False
     app.msg.text("grupo", "\n".join(lines))
+    from comadre import web
+    url = web.link(app, None, "assembly")
+    if url:
+        app.msg.page("grupo", "📊 Cómo va el fogón esta semana: turnos, almuerzos, guardería y la cosecha a nombre de "
+                              "ellas.", "Ver la semana", url)
     return True
 
 

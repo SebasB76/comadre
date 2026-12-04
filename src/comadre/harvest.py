@@ -51,9 +51,8 @@ def delivery(app: App, actor_id: int, woman_name: str, crop_text: str, quintales
     url = web.link(app, owner, "harvest")
     receipt = (f"🧾 *Recibo #{delivery_id}*\n{short_date(app.today)}: {qq(quintales)} de {crop} a tu nombre, "
                f"{owner['name']}." + (f"\nPesó: {weigher}." if weigher else "") +
-               f"\nTienes {qq(stock(app, owner['id'], crop))} de {crop} por vender." +
-               (f"\n\nMira tu cosecha: {url}" if url else ""))
-    app.msg.text(owner, receipt)
+               f"\nTienes {qq(stock(app, owner['id'], crop))} de {crop} por vender.")
+    app.msg.page(owner, receipt, "Ver mi cosecha", url)
     app.msg.poll(owner, "¿Está bien el recibo?", [("✅ Está bien", f"delivery:ok:{delivery_id}"),
                                                   ("❌ No es así", f"delivery:wrong:{delivery_id}")],
                  kind="receipt", voters=[owner["id"]])
@@ -219,7 +218,7 @@ def _ask_paid(app: App, owner, sale_id: int, question: str) -> None:
                  kind="payment", voters=[owner["id"]])
     url = web.link(app, owner, "harvest")
     if url:
-        app.msg.text(owner, f"Mira tu cosecha: {url}")
+        app.msg.page(owner, "🌱 Ahí está todo lo tuyo: lo que entregaste, lo vendido y tu plata.", "Ver mi cosecha", url)
 
 
 def _ask_again(app: App, row) -> None:

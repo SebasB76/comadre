@@ -283,7 +283,11 @@ def _deliver(chat, result, reply_to):
         return
     reply = {"replyTo": reply_to} if reply_to else {}
     if button and button.get("url"):
-        text = f"{text}\n\n{button['url']}"
+        try:  # the page opens inside WhatsApp from the button
+            return _post("send-url-button", {"chatId": chat, "text": text or button["text"],
+                                             "buttonText": button.get("text", "Abrir"), "url": button["url"], **reply})
+        except Exception:
+            text = f"{text}\n\n{button['url']}"
     _post("send", {"chatId": chat, "message": text, **reply})
 
 

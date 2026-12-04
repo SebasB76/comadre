@@ -86,7 +86,7 @@ def arrivals_poll(app: App) -> int:
     for caregiver in caregivers:
         url = web.link(app, caregiver, "daycare")
         if url:
-            app.msg.text(caregiver, f"📋 O márcalos en la lista, con sus caritas: {url}")
+            app.msg.page(caregiver, "📋 O márcalos en la lista de la guardería.", "Abrir la lista", url)
     return len(children)
 
 

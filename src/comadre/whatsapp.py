@@ -103,6 +103,24 @@ class Messenger:
                        now(self.cfg).isoformat(timespec="seconds"))
         return poll_id
 
+    def page(self, to, text: str, button: str, url: str | None) -> None:
+        """`text` with a button that opens one of Comadre's pages inside WhatsApp (the bridge's /send-url-button);
+        the link as text when the bridge lacks that route."""
+        if not url:
+            return self.text(to, text)
+        chat = self.chat_of(to)
+        if not chat:
+            return None
+        if is_demo(chat):
+            return self._outbox(chat, "pagina", f"{text}\n[{button}] {url}")
+        try:
+            self._post("send-url-button", {"chatId": chat, "text": text[:LIMIT], "buttonText": button[:20], "url": url})
+        except SendError as exc:
+            if "404" not in str(exc):
+                raise
+            self.text(to, f"{text}\n\n{url}")
+        return None
+
     def audio(self, to, path: str) -> None:
         chat = self.chat_of(to)
         if not chat:

@@ -54,9 +54,12 @@ def on_visit(app: App, key: str, phone: str) -> str | None:
                 "aviso a cada mamá de sus niños, le cuento a cada socia lo que se vendió a su nombre y armo el resumen "
                 "para la asamblea. Todo con botones y audios.").format(c=app.cfg.name)
     if key == "fogon":
-        text = assembly.summary(app)
         url = _link(app, None, "assembly")
-        return f"{text}\n\n{url}" if url else text
+        if not url:
+            return assembly.summary(app)
+        app.msg.page(phone, "📊 Así va el fogón esta semana: turnos, almuerzos, guardería y la cosecha a nombre de "
+                            "ellas.", "Ver la semana", url)
+        return None
     if key == "unirme":
         lead = people.leader(app.store)
         if lead:
@@ -97,9 +100,12 @@ def _link(app: App, who, view: str) -> str | None:
     return web.link(app, who, view)
 
 
-def _with_link(app: App, who, view: str, text: str, missing: str) -> dict:
+def _with_link(app: App, who, view: str, text: str, missing: str, button: str = "Abrir") -> dict:
     url = _link(app, who, view)
-    return {"respuesta": f"{text}\n{url}"} if url else {"respuesta": missing}
+    if not url:
+        return {"respuesta": missing}
+    app.msg.page(who, text, button, url)
+    return {}
 
 
 def answer(app: App, who, key: str) -> dict:
@@ -137,8 +143,8 @@ def answer(app: App, who, key: str) -> dict:
     if key == "salidas" and people.has(who, people.LEADER, people.CAREGIVER):
         return {"respuesta": "No hay niños en la guardería." if not daycare.departures_poll(app) else ""}
     if key == "lista" and people.has(who, people.LEADER, people.CAREGIVER):
-        return _with_link(app, who, "daycare", "🧸 Tu lista de la guardería, para marcar entradas y salidas:",
-                          "La lista en página todavía no está lista. Usa «Quién llegó» y «Quién se va».")
+        return _with_link(app, who, "daycare", "🧸 Tu lista de la guardería: toca a cada niño cuando llega y cuando se va.",
+                          "La lista todavía no está lista. Usa «Quién llegó» y «Quién se va».", "Abrir la lista")
     if key == "almuerzos" and people.has(who, people.LEADER, people.COOK):
         row = app.store.one("SELECT COALESCE(SUM(portions), 0) n FROM lunches WHERE day = ?", app.today.isoformat())
         return {"respuesta": f"🍲 Hoy van {row['n']} almuerzos."}
@@ -157,15 +163,21 @@ def answer(app: App, who, key: str) -> dict:
                  for s in status["socias"]]
         text = "\n".join(lines) or "🌱 Todavía no hay cosecha a tu nombre."
         url = _link(app, who, "harvest")
-        return {"respuesta": f"{text}\n\nMira todo aquí: {url}" if url else text}
+        if not url:
+            return {"respuesta": text}
+        app.msg.page(who, text, "Ver mi cosecha", url)
+        return {}
     if key == "panel" and leader:
         url = _link(app, who, "panel") or panel.link()
-        return {"respuesta": "📱 Tu panel del fogón:", "button": {"text": "Abrir panel", "url": url}} if url else \
-            {"respuesta": "El panel todavía no está configurado."}
+        if not url:
+            return {"respuesta": "El panel todavía no está configurado."}
+        app.msg.page(who, "📱 Tu panel del fogón: turnos, guardería, cosecha y acuerdos, con botones para corregir.",
+                     "Abrir mi panel", url)
+        return {}
     if key == "aviso" and leader:
         return {"respuesta": "📣 Dime o mándame un audio con el aviso, y lo mando al grupo de la comunidad."}
     if key == "entrega" and people.has(who, people.LEADER, people.MAN):
-        return _with_link(app, who, "weigh", "⚖️ Aquí anotas lo que pesaste, a nombre de cada socia:",
+        return _with_link(app, who, "weigh", "⚖️ Anota lo que pesaste, a nombre de cada socia, y las ventas.",
                           "⚖️ Mándame un audio: de quién es, cuántos quintales y de qué (cacao o maíz).")
     if key == "venta" and people.has(who, people.LEADER, people.MAN):
         return {"respuesta": "💰 Mándame un audio: cuántos quintales vendiste, a cuánto el quintal y a quién. "
@@ -173,7 +185,8 @@ def answer(app: App, who, key: str) -> dict:
     if key == "reloj":
         url = _link(app, who, "clock")
         if url:
-            return {"respuesta": f"⏱️ Pinta en el reloj en qué se te va el día. Son dos minutos:\n{url}"}
+            app.msg.page(who, "⏱️ Pinta en el reloj en qué se te va el día. Son dos minutos.", "Pintar mi día", url)
+            return {}
         if leader:
             return {"respuesta": f"Le mandé el reloj de 24 horas a {metrics.survey_send(app, who['id'], 'antes')} socias."}
         return {"respuesta": "⏱️ El reloj todavía no está listo."}

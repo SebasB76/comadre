@@ -55,13 +55,13 @@ def survey_send(app: App, actor_id: int, period: str) -> int:
     for man in people.active(app.store, people.MAN):
         url = web.link(app, man, "clock")
         if url and not people.has(man, people.WOMAN):
-            app.msg.text(man, f"🕐 ¿En qué se te va el día? Pinta tus 24 horas, toca y listo: {url}")
+            app.msg.page(man, "🕐 ¿En qué se te va el día? Pinta tus 24 horas: toca y listo.", "Pintar mi día", url)
     sent = 0
     for woman in people.active(app.store, people.WOMAN):
         url = web.link(app, woman, "clock")
         if url:
-            app.msg.text(woman, f"🕐 ¿En qué se te va el día? Pinta tus 24 horas, toca y listo: {url}\n"
-                                "O contesta estas dos preguntas:")
+            app.msg.page(woman, "🕐 ¿En qué se te va el día? Pinta tus 24 horas: toca y listo. O contesta estas "
+                                "dos preguntas.", "Pintar mi día", url)
         for key, question in QUESTIONS.items():
             app.msg.poll(woman, question, [(label, f"survey:{period}:{key}:{hours}") for label, hours in HOUR_OPTIONS],
                          kind="survey", voters=[woman["id"]])

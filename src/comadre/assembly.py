@@ -98,9 +98,10 @@ def preview(app: App) -> str:
                                                       ("🚫 No lo mandes", f"assembly:hold:{week}")],
                  kind="assembly", voters=[lead["id"]])
     panel_url, assembly_url = web.link(app, lead, "panel"), web.link(app, None, "assembly")
-    if panel_url and assembly_url:
-        app.msg.text(lead, f"📊 Tu panel, para revisar y corregir: {panel_url}\n"
-                           f"📣 La página de la asamblea, para mostrarla el sábado: {assembly_url}")
+    if panel_url:
+        app.msg.page(lead, "📊 Tu panel, para revisar y corregir antes de la asamblea.", "Abrir mi panel", panel_url)
+    if assembly_url:
+        app.msg.page(lead, "📣 La página de la asamblea, para mostrarla el sábado.", "Ver la asamblea", assembly_url)
     return text
 
 

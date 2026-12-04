@@ -171,7 +171,7 @@ def _bridge_launcher(root: Path) -> Path | None:
     is installed."""
     for bridge in (root / "scripts" / "whatsapp-bridge", root / "hermes-agent" / "scripts" / "whatsapp-bridge"):
         if (bridge / "bridge.js").exists():
-            for name in ("comadre-bridge.js", "profile.js"):
+            for name in ("comadre-bridge.js", "profile.js", "url_button.js"):
                 _write(bridge / name, (TEMPLATES / "whatsapp" / name).read_text(encoding="utf-8"))
             return bridge / "comadre-bridge.js"
     return None

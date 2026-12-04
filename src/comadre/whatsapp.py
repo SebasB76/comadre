@@ -85,6 +85,8 @@ class Messenger:
             while label in labeled:
                 label = f"{label} ·"
             labeled[label] = action
+        if len(labeled) == 1:  # WhatsApp refuses a poll with one option
+            labeled["Ninguno"] = "noop"
         question = question[:QUESTION_CHARS]
         if is_demo(chat):
             poll_id = f"DEMO{uuid.uuid4().hex[:12]}"

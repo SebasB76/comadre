@@ -309,6 +309,8 @@ def test_comadre(tmp_path: Path):
             said(jid(LEADER), n, "Pregunté en el grupo")
             wa.vote(GROUP, jid("593991230009"), cover["messageId"], "🙋 Yo cubro")
             said(GROUP, n, "Pedro cubre")
+            said(jid("593991230009"), n, "queda a tu nombre")
+            assert not [m for m in wa.messages_to(GROUP, n) if "queda a tu nombre" in (m.get("message") or "")]
             assert db("SELECT p.name, o.name FROM shifts s JOIN people p ON p.id = s.person_id "
                       "JOIN people o ON o.id = s.original_id WHERE s.day = '2026-12-04'") == [("Pedro Mora", "Juan Vera")]
             n = len(wa.sent)

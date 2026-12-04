@@ -56,13 +56,21 @@ def vote(app: App, poll_id: str, selected: list[str], *senders: str) -> list[str
 
 
 def tally(app: App, poll_id: str, votes: list[list]) -> list[str]:
-    """A group poll: WhatsApp tells who ticked each option, not who just voted. Each (option, voter) runs once."""
-    replies = []
+    """A group poll: WhatsApp tells who ticked each option, not who just voted. Each (option, voter) runs once, and
+    what Comadre answers each voter goes to them in private: the group already sees the outcome."""
     for label, aliases in votes:
         voter = people.by_sender(app.store, *aliases)
-        if voter is None or app.store.one(
-                "SELECT 1 FROM log WHERE action = 'vote' AND actor_id = ? AND details = ?", voter["id"],
-                json.dumps({"poll": poll_id, "option": label}, ensure_ascii=False)):
+        if voter is None:
+            phone = next((a for a in aliases if a.isdigit() and len(a) <= 13), "")
+            if phone and not app.store.one("SELECT 1 FROM log WHERE action = 'visit.vote' AND details = ?",
+                                           json.dumps({"poll": poll_id, "phone": phone})):
+                app.store.log(app.now, None, "visit.vote", poll=poll_id, phone=phone)
+                app.msg.text(phone, "Vi tu voto en el grupo, pero todavía no estás registrado y no cuenta. Escríbeme "
+                                    "«hola» y toca «Quiero ser parte».")
             continue
-        replies += [f"{people.first_name(voter)}: {r}" for r in vote(app, poll_id, [label], *aliases)]
-    return replies
+        if app.store.one("SELECT 1 FROM log WHERE action = 'vote' AND actor_id = ? AND details = ?", voter["id"],
+                         json.dumps({"poll": poll_id, "option": label}, ensure_ascii=False)):
+            continue
+        for reply in vote(app, poll_id, [label], *aliases):
+            app.msg.text(voter, reply)
+    return []

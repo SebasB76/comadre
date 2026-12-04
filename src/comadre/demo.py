@@ -71,7 +71,8 @@ def _answer(app: App, poll, rng: random.Random) -> list[tuple[str, list[str]]]:
     if kind == "shift":
         return [(voter["phone"], [options[0] if rng.random() < 0.85 else options[1]])]
     if kind == "cover":
-        return [(voter["phone"], [options[0]])] if rng.random() < 0.3 else []
+        in_group = poll["chat"].endswith("@g.us")
+        return [(voter["phone"], [options[0]])] if in_group or rng.random() < 0.3 else []
     if kind == "lunch":
         return [(voter["phone"], [rng.choice(options[1:6]) if rng.random() < 0.9 else options[-1]])]
     if kind == "verify":

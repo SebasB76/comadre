@@ -2,13 +2,16 @@
 
 Comadre on WhatsApp, before Hermes sees a message (hook pre_gateway_dispatch). No model involved here.
 
-- A number the leader never registered gets silence, in private and in the group.
+- A number the leader never registered is a visitor: Comadre talks to them (what Comadre is, the community's totals,
+  how to join) but her tools refuse to record anything or show anyone's data.
 - A vote on one of Comadre's polls runs as the button it stands for (`comadre voto`), straight from the adapter: Hermes
   would otherwise join two quick votes into one text, or queue a vote behind a running turn for the model.
-- A shortcut («/resumen», «/llegadas», «/cosecha»…) runs `comadre comando`; Hermes' own (/new, /stop) go on to Hermes.
-- The community group: only a mention of Comadre gets this far (Hermes' require_mention). The leader's «activa este
-  grupo» makes it the community's; any other group gets nothing. What goes on to the model starts with who wrote,
-  checked by their number.
+- «hola» or «menú» in private brings the menu poll for that person's role (`comadre comando menu`);
+  an old «/resumen» still works for support. Hermes' own commands (/new, /stop) go on to Hermes.
+- The community group: Comadre hears everything said there, as one more member. The leader's «activa este grupo»
+  makes it the community's; any other group gets nothing. What goes on to the model starts with who wrote, checked by
+  their number, and the model answers «[silencio]» when it has nothing to add: that answer is never sent.
+- Whoever talks to Comadre with a voice note gets her answer as a voice note too (Hermes' voice_only mode).
 - An audio file (not a voice note, which Hermes hears itself) is heard with the same local Whisper; a photo is noted
   as the sender's latest, for a sale's evidence (`comadre adjunto`).
 
@@ -39,8 +42,9 @@ COMMAND_RE = re.compile(r"^/(ayuda|start|hola|resumen|turnos|ninos|niños|guarde
                         r"panel|reloj)\b\s*(.*)$", re.S | re.I)
 GROUP_ON_RE = re.compile(r"\bactiva(?:r|te)? (?:este|el) grupo\b")
 GROUP_OFF_RE = re.compile(r"\bdesactiva(?:r|te)? (?:este|el) grupo\b")
-CALLS_COMADRE_RE = re.compile(r"\bcomadr\w*")
-GROUP_HEADER = "[{name} te escribe en el grupo de la comunidad]"
+GROUP_HEADER = "[{name} escribe en el grupo de la comunidad]"
+GREETINGS = set(json.loads('{{GREETINGS}}'))
+SILENCE_RE = re.compile(r"^\W*silencio\W*$", re.I)
 FAILED = "⚠️ Algo falló de mi lado; inténtalo otra vez en un rato."
 HERMES_NOTICE_RE = re.compile(
     r"\s*(?:💾\s|📬\s*No home channel|💡\s*First-time tip|[↪⏩⏳⚡]️?\s*(?:Redirected|Steered|Queued for|Interrupting|"
@@ -77,8 +81,7 @@ async def _sort(event, source, gateway, session_store):
     senders = _senders(source)
     chat = str(getattr(source, "chat_id", "") or "")
     who = await _run("quien", *_flags(senders))
-    if not who.get("nombre"):
-        return _skip("número no registrado")
+    visitor = not who.get("nombre")
     text = str(getattr(event, "text", "") or "").strip()
     reply_to = getattr(event, "message_id", None)
     group = chat.endswith("@g.us")
@@ -86,7 +89,7 @@ async def _sort(event, source, gateway, session_store):
 
     if group:
         plain = _plain(re.sub(r"@\S+", " ", text)).strip(" .!¡¿?")
-        if "lideresa" in who.get("roles", "") and (GROUP_ON_RE.search(plain) or GROUP_OFF_RE.search(plain)):
+        if "lideresa" in (who.get("roles") or "") and (GROUP_ON_RE.search(plain) or GROUP_OFF_RE.search(plain)):
             action = "desactivar" if GROUP_OFF_RE.search(plain) else "activar"
             await _answer(chat, await _run("grupo", action, chat, *_flags(senders)), reply_to)
             return _skip(f"grupo {action}")
@@ -95,9 +98,13 @@ async def _sort(event, source, gateway, session_store):
         kind, audio = _audio(event)
         if kind:
             heard = await _hear(audio)
-            if not CALLS_COMADRE_RE.search(_plain(heard or "")):
-                return _skip("audio que no llama a Comadre")
+            if not heard:
+                return _skip("audio que no se entendió")
             text = _with_transcript(text, heard) if kind == "audio" else text
+    _voice_back(gateway, event, chat)
+    if not group and _plain(text).strip(" .,!?¡¿") in GREETINGS:
+        await _answer(chat, await _run("comando", "visita" if visitor else "menu", "", *_flags(senders)), reply_to)
+        return _skip("menú")
     command = COMMAND_RE.match(re.sub(r"^@\S+\s+", "", text))
     if command:
         result = await _run("comando", command[1], command[2].strip(), *_flags(senders))
@@ -110,10 +117,33 @@ async def _sort(event, source, gateway, session_store):
     if kind == "audio" and not group:
         rewritten = _with_transcript(text, await _hear(audio))
     if group:
-        rewritten = f"{GROUP_HEADER.format(name=who['nombre'])}\n{rewritten}"
+        name = who.get("nombre") or f"Una visita (+{_phone(senders)}, no registrada)"
+        rewritten = f"{GROUP_HEADER.format(name=name)}\n{rewritten}"
     if rewritten != str(getattr(event, "text", "") or "").strip():
         return {"action": "rewrite", "text": rewritten}
     return None
+
+
+def _voice_back(gateway, event, chat):
+    """A voice note gets a voice note back, in that chat from then on (only to voice notes, never to text)."""
+    if _kind(event) not in ("ptt", "audio") or gateway is None:
+        return
+    modes = getattr(gateway, "_voice_mode", None)
+    if isinstance(modes, dict) and f"whatsapp:{chat}" not in modes:
+        modes[f"whatsapp:{chat}"] = "voice_only"
+    if not getattr(gateway, "_comadre_silent_voice", False) and hasattr(gateway, "_should_send_voice_reply"):
+        should = gateway._should_send_voice_reply
+
+        def unless_silent(event, response, *args, **kwargs):
+            return not SILENCE_RE.match(str(response or "")) and should(event, response, *args, **kwargs)
+
+        gateway._should_send_voice_reply = unless_silent
+        gateway._comadre_silent_voice = True
+
+
+def _phone(senders):
+    """The phone number among a sender's ids (a LID is longer than any phone number)."""
+    return next((s for s in senders if s.isdigit() and len(s) <= 13), senders[0] if senders else "")
 
 
 def _skip(reason):
@@ -157,15 +187,19 @@ async def _vote(event):
     chosen = list(update.get("selectedOptions") or [])
     if not chosen and getattr(event, "text", ""):
         chosen = [str(event.text)]
-    voters = [str(v) for option in update.get("aggregation") or [] for v in option.get("voters") or []]
     source = event.source
     chat = str(getattr(source, "chat_id", "") or "")
-    senders = _senders(source) if not chat.endswith("@g.us") else sorted({a for v in voters for a in _aliases(v)})
     poll = getattr(event, "reply_to_message_id", None) or update.get("pollId")
-    if not poll or not senders:
+    if not poll:
         return
+    if chat.endswith("@g.us"):  # WhatsApp names who ticked each option; Comadre runs each (option, person) once
+        votes = [[option.get("name"), sorted(_aliases(str(v)))] for option in update.get("aggregation") or []
+                 for v in option.get("voters") or [] if option.get("name")]
+        payload = {"encuesta": poll, "votos": votes}
+    else:
+        payload = {"encuesta": poll, "opciones": chosen, "remitentes": _senders(source)}
     async with _VOTES:  # in the order they came
-        result = await _run("voto", stdin=json.dumps({"encuesta": poll, "opciones": chosen, "remitentes": senders}))
+        result = await _run("voto", stdin=json.dumps(payload))
     for reply in result.get("respuestas") or []:
         await asyncio.to_thread(_deliver, chat, {"respuesta": reply}, None)
 
@@ -360,7 +394,7 @@ def _quiet(adapter):
     send = adapter.send
 
     async def quiet_send(chat_id, content, reply_to=None, metadata=None, **kwargs):
-        if isinstance(content, str) and HERMES_NOTICE_RE.match(content):
+        if isinstance(content, str) and (HERMES_NOTICE_RE.match(content) or SILENCE_RE.match(content)):
             from gateway.platforms.base import SendResult
             return SendResult(success=True)
         return await send(chat_id, content, reply_to=reply_to, metadata=metadata, **kwargs)

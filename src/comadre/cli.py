@@ -14,21 +14,9 @@ from pathlib import Path
 
 import requests
 
-from comadre import assembly, clock, daycare, demo, harvest, hermes_setup, metrics, panel, people, polls, remote, tools
+from comadre import assembly, clock, demo, hermes_setup, menu, metrics, panel, people, polls, remote, tools, web
 from comadre.app import App, short_date
 from comadre.config import ConfigError, bridge_url, data_dir, load_secrets, update_secrets
-
-HELP = {
-    people.LEADER: ("Soy Comadre 🔥 Te ayudo con el fogón, la guardería y la cosecha. Háblame normal o mándame un audio: "
-                    "«registra a Juan Vera, socio, 0991234567», «María entregó 3 quintales de cacao», «¿quién faltó "
-                    "esta semana?».\n\nAtajos: /resumen · /turnos · /ninos · /cosecha · /panel · /reloj antes"),
-    people.CAREGIVER: "Soy Comadre 🧸 Atajos: /llegadas (marca quién llegó) · /salidas (quién se va) · /ninos",
-    people.COOK: "Soy Comadre 🍲 Atajos: /turnos · /almuerzos. Cuando llegue un cilindro de gas, dime «gas nuevo».",
-    people.MAN: "Soy Comadre 🔥 Te aviso tus turnos del fogón. Para una venta, dime cuánto vendiste, a cuánto y a quién "
-                "(y mándame la foto del recibo). Atajos: /turnos",
-    people.WOMAN: "Soy Comadre 🌱 Te aviso de tus niños en la guardería y de cada venta de tu cosecha. Atajos: /cosecha",
-}
-
 
 def out(data) -> int:
     print(json.dumps(data, ensure_ascii=False, default=str))
@@ -47,48 +35,22 @@ def ensure_leader(app: App) -> None:
 def command(app: App, name: str, rest: str, senders: list[str]) -> dict:
     who = people.by_sender(app.store, *senders)
     if who is None:
-        return {}
-    leader = people.has(who, people.LEADER)
-    if name in ("ayuda", "start", "hola"):
-        role = next((r for r in people.ROLES if people.has(who, r)), people.WOMAN)
-        return {"respuesta": HELP[role]}
-    if name == "resumen":
-        return {"respuesta": assembly.summary(app)}
-    if name == "turnos":
-        return {"respuesta": assembly.shifts_text(app, app.today)}
-    if name in ("ninos", "niños", "guarderia") and people.has(who, people.LEADER, people.CAREGIVER):
-        rows = daycare.today_view(app)
-        here = [r["name"] for r in rows if r["arrived"] and not r["left_at"]]
-        return {"respuesta": f"🧸 En la guardería ahora: {len(here)}" + (f"\n{', '.join(here)}" if here else "")}
-    if name == "llegadas" and people.has(who, people.LEADER, people.CAREGIVER):
-        n = daycare.arrivals_poll(app)
-        return {"respuesta": "Todos ya llegaron." if not n else ""}
-    if name == "salidas" and people.has(who, people.LEADER, people.CAREGIVER):
-        n = daycare.departures_poll(app)
-        return {"respuesta": "No hay niños en la guardería." if not n else ""}
-    if name == "almuerzos" and people.has(who, people.LEADER, people.COOK):
-        row = app.store.one("SELECT COALESCE(SUM(portions), 0) n FROM lunches WHERE day = ?", app.today.isoformat())
-        return {"respuesta": f"🍲 Hoy van {row['n']} almuerzos."}
-    if name == "cosecha":
-        status = harvest.status_of(app, "" if leader or people.has(who, people.MAN) else who["name"])
-        lines = [f"🌱 {s['socia']}: {s['por_vender_qq']:g} qq de {s['cultivo']} por vender, cobrado ${s['cobrado']:.2f}"
-                 + (f", esperando ${s['por_confirmar']:.2f}" if s["por_confirmar"] else "") for s in status["socias"]]
-        lines += [f"⚠️ Reclamo: {c['name']}, venta #{c['sale_id']}" for c in status["reclamos"]]
-        return {"respuesta": "\n".join(lines) or "Todavía no hay cosecha registrada."}
-    if name == "panel" and leader:
-        url = panel.link()
-        return {"respuesta": "Tu panel del fogón:", "button": {"text": "Abrir panel", "url": url}} if url else \
-            {"respuesta": "El panel todavía no está configurado."}
-    if name == "reloj" and leader:
-        sent = metrics.survey_send(app, who["id"], rest or "antes")
-        return {"respuesta": f"Le mandé el reloj de 24 horas a {sent} socias."}
-    return {"respuesta": "Ese atajo no es para ti. Escribe /ayuda."}
+        phone = next((s for s in senders if s.isdigit() and len(s) <= 13), "")
+        return menu.send_visitor(app, phone) if name == "visita" and phone else {}
+    if name == "reloj" and people.has(who, people.LEADER) and rest:
+        return {"respuesta": f"Le mandé el reloj de 24 horas a {metrics.survey_send(app, who['id'], rest)} socias."}
+    return menu.answer(app, who, name)
 
 
 def context(app: App, senders: list[str], chat_type: str) -> str:
     who = people.by_sender(app.store, *senders)
     if who is None:
-        return ""
+        return (f"[Te escribe una visita: un número que la lideresa no ha registrado. Hoy es {short_date(app.today)}, "
+                f"{app.now:%H:%M}. Puedes contarle qué es Comadre y el {app.cfg.name}, y lo que es de todos (turnos de "
+                "la semana, eventos, totales), nunca datos de una persona: niños, plata, teléfonos. No puede anotar "
+                "nada: si quiere ser parte, que le escriba «hola» y toque «Quiero ser parte», o que hable con la "
+                "lideresa." + (" Está en el grupo: si nadie le habla a Comadre, contesta [silencio]." if chat_type == "group"
+                              else "") + "]")
     lines = [f"[Hablas con {people.describe(app.store, who)}. Hoy es {short_date(app.today)}, "
              f"{app.now:%H:%M}. Comunidad: {app.cfg.name}.]"]
     mine = app.store.all("SELECT * FROM shifts WHERE person_id = ? AND day >= ? ORDER BY day LIMIT 2", who["id"],
@@ -96,7 +58,8 @@ def context(app: App, senders: list[str], chat_type: str) -> str:
     if mine:
         lines.append("[Sus próximos turnos: " + ", ".join(f"{s['task']} el {s['day']} ({s['status']})" for s in mine) + "]")
     if chat_type == "group":
-        lines.append("[Estás en el grupo de la comunidad: contesta corto, para todos, sin datos de plata de nadie.]")
+        lines.append("[Estás en el grupo de la comunidad: si no te hablan y no hay nada que anotar, contesta "
+                     "[silencio]. Si hablas, corto, para todos, sin plata de nadie.]")
     return "\n".join(lines)
 
 
@@ -151,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hermes", help="prepara el perfil de Hermes (cada arranque)")
     sub.add_parser("mcp", help="las herramientas del modelo (las arranca Hermes)")
     p = sub.add_parser("voto", help="un voto en una encuesta (JSON por stdin)")
-    p = sub.add_parser("comando", help="un atajo /…")
+    p = sub.add_parser("comando", help="una opción del menú (menu, semana, turnos, cosecha…)")
     p.add_argument("nombre")
     p.add_argument("resto", nargs="?", default="")
     p.add_argument("--remitente", action="append", default=[])
@@ -173,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--puerto", type=int, default=8787)
     p.add_argument("--nueva-clave", action="store_true")
+    p.add_argument("--clave-web", action="store_true", help="WEB_KEY nueva: los enlaces personales de antes dejan de abrir")
     p.add_argument("--clave-agente", action="store_true")
+    p = sub.add_parser("enlace", help="el enlace personal de alguien a una página")
+    p.add_argument("vista", choices=sorted(web.VIEWS))
+    p.add_argument("persona", nargs="*", help="su nombre; la asamblea sin nombre es la de la comunidad")
     p = sub.add_parser("demo", help="crea la comunidad de ejemplo (--borrar la quita)")
     p.add_argument("--roles", default="lideresa,socia")
     p.add_argument("--borrar", action="store_true")
@@ -207,7 +174,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "voto":
             vote = json.loads(sys.stdin.read() or "{}")
             with App.open() as app:
-                return out({"respuestas": polls.vote(app, str(vote.get("encuesta", "")), list(vote.get("opciones") or []),
+                poll_id = str(vote.get("encuesta", ""))
+                if vote.get("votos"):
+                    return out({"respuestas": polls.tally(app, poll_id, vote["votos"])})
+                return out({"respuestas": polls.vote(app, poll_id, list(vote.get("opciones") or []),
                                                      *vote.get("remitentes", []))})
         if args.cmd == "comando":
             with App.open() as app:
@@ -220,8 +190,9 @@ def main(argv: list[str] | None = None) -> int:
                 if args.accion == "activar":
                     app.store.set_setting("group", args.chat)
                     text = (f"🔥 ¡Hola, comunidad! Soy Comadre, la ayudante de {people.first_name(who)}. Por aquí les "
-                            "aviso los turnos, el resumen de cada semana para la asamblea y las novedades. "
-                            "Para hablarme, menciónenme: @Comadre.")
+                            "aviso los turnos, los eventos y el resumen de cada semana para la asamblea. Les leo a "
+                            "todos: si no pueden ir a su turno, si hay una capacitación o una feria, díganlo aquí "
+                            "nomás y yo lo anoto. Para preguntarme algo, empiecen con «Comadre».")
                 else:
                     app.store.set_setting("group", "")
                     text = "Listo, ya no escribo en este grupo."
@@ -230,8 +201,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "quien":
             with App.open() as app:
                 who = people.by_sender(app.store, *args.remitente)
-                return out({"nombre": who["name"], "roles": who["roles"], "grupo": app.store.setting("group")}
-                           if who else {})
+                group = app.store.setting("group")
+                return out({"nombre": who["name"], "roles": who["roles"], "grupo": group} if who else {"grupo": group})
         if args.cmd == "contexto":
             with App.open() as app:
                 return out({"contexto": context(app, args.remitente, args.tipo)})
@@ -252,7 +223,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.clave_agente:
                 print(panel.new_key("AGENT_KEY"))
                 return 0
+            if args.clave_web:
+                panel.new_key("WEB_KEY")
+                print("WEB_KEY nueva guardada en secrets.env.")
+                return 0
             panel.serve(args.host, args.puerto)
+            return 0
+        if args.cmd == "enlace":
+            with App.open() as app:
+                person = people.find(app.store, " ".join(args.persona)) if args.persona else None
+                url = web.link(app, person, web.VIEWS[args.vista])
+            if not url:
+                raise ConfigError("No hay enlace: falta PANEL_URL o la clave, o esa página no es para esa persona.")
+            print(url)
             return 0
         if args.cmd == "demo" and args.borrar:
             with App.open() as app:

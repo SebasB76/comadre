@@ -6,7 +6,7 @@ in config.yaml are removed here.
 
 - config.yaml: the model, Comadre's MCP tools (`comadre mcp`) and nothing that touches files, a shell or the web;
   Spanish voice notes in and out; the plugin `comadre` (hermes/plugins/comadre) sorts every WhatsApp message first.
-- .env: WhatsApp as a bot that hears any number (the plugin drops strangers) and, in groups, only a mention.
+- .env: WhatsApp as a bot that hears any number and every group message (the plugin drops strangers and other groups).
 - SOUL.md and the `comadre` skill (hermes/SOUL.md, hermes/SKILL.md), pinned in every chat.
 """
 
@@ -22,6 +22,7 @@ from pathlib import Path
 
 import yaml
 
+from comadre import menu
 from comadre.config import (REPO_ROOT, config_path, data_dir, hermes_root, load_config, load_secrets,
                             normalize_phone, secrets_path, update_secrets)
 
@@ -138,7 +139,7 @@ def setup() -> list[str]:
 
     paired = (root / "platforms" / "whatsapp" / "session" / "creds.json").exists()
     dotenv = {"WHATSAPP_MODE": "bot", "WHATSAPP_ALLOW_ALL_USERS": "true", "WHATSAPP_GROUP_POLICY": "open",
-              "WHATSAPP_REQUIRE_MENTION": "true", **{k: os.environ[k] for k in MODEL_KEYS if os.environ.get(k)}}
+              "WHATSAPP_REQUIRE_MENTION": "false", **{k: os.environ[k] for k in MODEL_KEYS if os.environ.get(k)}}
     if paired:
         dotenv["WHATSAPP_ENABLED"] = "true"
     leader = secrets.get("COMADRE_LIDERESA") or os.environ.get("COMADRE_LIDERESA", "")
@@ -148,7 +149,8 @@ def setup() -> list[str]:
         done.append(".env")
 
     values = {"MARKER": MARKER, "BOT": bot, "ENV": json.dumps(env), "COMMUNITY": cfg.name,
-              "LEADER": secrets.get("COMADRE_LIDERESA_NOMBRE", "la lideresa")}
+              "LEADER": secrets.get("COMADRE_LIDERESA_NOMBRE", "la lideresa"),
+              "GREETINGS": json.dumps(sorted(menu.GREETINGS), ensure_ascii=False).replace("'", "\\'")}
     if _write(root / "SOUL.md", _render(TEMPLATES / "SOUL.md", values)):
         done.append("SOUL.md")
     if _write(root / "skills" / "comadre" / "comadre" / "SKILL.md", _render(TEMPLATES / "SKILL.md", values)):

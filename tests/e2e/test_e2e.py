@@ -4,16 +4,21 @@ s6 service runs it.
 
 1. `comadre hermes` twice: the default profile becomes Comadre (MCP tools, plugin, no profile routes); the second run
    changes nothing.
-2. A stranger writes: silence, and the model is never called.
+2. A number nobody registered says «hola»: the visitor's menu arrives without the model; «Quiero ser parte» tells
+   the leader. When it asks Comadre to record something, the tool refuses.
 3. The leader registers Juan by message: the tool runs as her (the plugin's `_actor`), Juan gets a welcome. Juan then
    tries to register someone: the tool refuses him.
 4. The leader adds Sofía to the daycare through the model.
 5. The clock at 19:00 sends Juan his shift for tomorrow as a poll; his vote confirms it without the model.
-6. The caregiver's /llegadas sends a poll; her vote checks Sofía in and her mother hears it. /salidas, then «Otra
-   persona»: the mother and the leader get the alert.
+6. The caregiver says «hola»: her menu of buttons arrives, without the model. «Quién llegó» sends the arrivals poll;
+   her vote checks Sofía in and her mother hears it. «Quién se va», then «Otra persona»: the mother and the leader get
+   the alert.
 7. The leader records María's 3 quintales (María gets her receipt); Juan reports the sale; María's «Me llegó» releases
    Juan's commission and the leader's share.
-8. In a group, the leader's «@Comadre activa este grupo» makes it the community's; a stranger there gets nothing.
+8. In a group, the leader's «Comadre, activa este grupo» makes it the community's; a stranger there gets nothing.
+   Comadre hears every message there: chatter gets «[silencio]», which is never sent. Juan says in the group he cannot
+   come tomorrow: the group gets a «¿Quién cubre?» poll and Pedro's tap there takes the shift. The leader announces a
+   training: Comadre records it and announces it. At 6:45 the group gets the day's shifts.
 9. Friday 18:00 the leader gets the summary and a poll; Saturday 08:00 the group gets it.
 10. The panel answers its key and nothing else; /agente/ without a signature is a 404.
 """
@@ -65,6 +70,9 @@ RULES = [
     ("maría entregó", "record_delivery", {"woman": "María", "crop": "cacao", "quintales": 3, "weigher": "Juan"}),
     ("vendí 3 quintales", "report_sale",
      {"crop": "cacao", "quintales": 3, "price_per_quintal": 120, "buyer": "Comercial del Río"}),
+    ("mañana no puedo ir", "cant_make_shift", {"day": "mañana"}),
+    ("capacitación de heifer", "add_event",
+     {"title": "Capacitación de Heifer", "starts_at": "2026-12-10T09:00", "place": "la casa comunal"}),
 ]
 
 
@@ -77,6 +85,8 @@ def script(req: dict) -> dict:
         return {"content": f"Listo. {' '.join(lines)[:400]}"}
     user = next((flatten(m.get("content")) for m in reversed(messages) if m.get("role") == "user"), "").lower()
     names = [t["function"]["name"] for t in req.get("tools") or []]
+    if "buenos días a todos" in user:
+        return {"content": "[silencio]"}
     for needle, tool, args in RULES:
         if needle in user:
             name = next(n for n in names if n.endswith(tool))
@@ -191,13 +201,19 @@ def test_comadre(tmp_path: Path):
                 report.append(f"→ {chat.split('@')[0][-4:]} [encuesta] {found['question']} / {' · '.join(found['options'])}")
                 return found
 
-            # 2. a stranger
+            # 2. a visitor
             calls = len(llm.requests)
             n = len(wa.sent)
-            wa.say(jid(STRANGER), jid(STRANGER), "hola, quién eres?")
-            time.sleep(6)
-            assert wa.messages_to(jid(STRANGER), n) == [] and len(llm.requests) == calls, "un desconocido no recibe nada"
-            report.append("Un número desconocido escribe: silencio, sin llamar al modelo")
+            wa.say(jid(STRANGER), jid(STRANGER), "Hola")
+            visit = poll_to(jid(STRANGER), n)
+            assert "🙋 Quiero ser parte" in visit["options"] and len(llm.requests) == calls, visit
+            wa.vote(jid(STRANGER), jid(STRANGER), visit["messageId"], "🙋 Quiero ser parte")
+            said(jid(STRANGER), n, "le avisé a la lideresa")
+            said(jid(LEADER), n, f"+{STRANGER} quiere ser parte")
+            n = len(wa.sent)
+            wa.say(jid(STRANGER), jid(STRANGER), "registra a Pedro Mora como socio")
+            said(jid(STRANGER), n, "no está registrado")
+            assert db("SELECT COUNT(*) FROM people WHERE name = 'Pedro Mora'") == [(0,)]
 
             # 3. registering by message, as the leader; refused as Juan
             n = len(wa.sent)
@@ -213,6 +229,7 @@ def test_comadre(tmp_path: Path):
             comadre("persona", "María Vera", "0991230002", "socia", "--familia", "Vera")
             comadre("persona", "Alexandra Quimí", "0991230003", "cuidadora")
             comadre("persona", "Rosario Pincay", "0991230004", "cocinera")
+            comadre("persona", "Pedro Mora", "0991230009", "socio", "--familia", "Mora")
 
             # 4. a child, through the model
             n = len(wa.sent)
@@ -233,13 +250,19 @@ def test_comadre(tmp_path: Path):
 
             # 6. the daycare
             n = len(wa.sent)
-            wa.say(jid(CARER), jid(CARER), "/llegadas")
-            poll = poll_to(jid(CARER), n)
+            calls = len(llm.requests)
+            wa.say(jid(CARER), jid(CARER), "Hola")
+            menu = poll_to(jid(CARER), n)
+            assert "🧸 Pasar lista" in menu["options"] and len(llm.requests) == calls, "el menú no pasa por el modelo"
+            wa.vote(jid(CARER), jid(CARER), menu["messageId"], "✋ Quién llegó")
+            poll = wa.wait_for(lambda b: next((p for p in b.polls_to(jid(CARER), n) if "Quién llegó" in p["question"]), None))
+            assert poll, gateway.tail()
             wa.vote(jid(CARER), jid(CARER), poll["messageId"], "Sofía Vera (Vera)")
             said(jid(MARIA), n, "Sofía Vera llegó a la guardería")
             n = len(wa.sent)
-            wa.say(jid(CARER), jid(CARER), "/salidas")
-            poll = poll_to(jid(CARER), n)
+            wa.vote(jid(CARER), jid(CARER), menu["messageId"], "👋 Quién se va")
+            poll = wa.wait_for(lambda b: next((p for p in b.polls_to(jid(CARER), n) if "Quién se va" in p["question"]), None))
+            assert poll, gateway.tail()
             wa.vote(jid(CARER), jid(CARER), poll["messageId"], "Sofía Vera (Vera)")
             pick = wa.wait_for(lambda b: next((p for p in b.polls_to(jid(CARER), n) if "se va con" in p["question"]), None))
             assert pick and "Carmen Vera (abuela)" in pick["options"] and pick["options"][-1] == "Otra persona", pick
@@ -266,12 +289,36 @@ def test_comadre(tmp_path: Path):
 
             # 8. the community group
             n = len(wa.sent)
-            wa.say(GROUP, jid(LEADER), "@Comadre activa este grupo", name="Rosa", group=True)
+            wa.say(GROUP, jid(LEADER), "Comadre, activa este grupo", name="Rosa", group=True)
             said(GROUP, n, "Soy Comadre")
             calls = len(llm.requests)
-            wa.say(GROUP, jid(STRANGER), "@Comadre cuánto ganó María?", name="X", group=True)
-            time.sleep(6)
-            assert wa.messages_to(GROUP, len(wa.sent)) == [] and len(llm.requests) == calls
+            n = len(wa.sent)
+            wa.say(GROUP, jid(STRANGER), "Buenos días a todos, soy la hija de Carmen", name="X", group=True)
+            assert wa.wait_for(lambda b: len(llm.requests) > calls, 60), "Comadre escucha también a una visita"
+            calls = len(llm.requests)
+            wa.say(GROUP, jid(JUAN), "Buenos días a todos", name="Juan", group=True)
+            assert wa.wait_for(lambda b: len(llm.requests) > calls, 60), "Comadre escucha el grupo sin mención"
+            time.sleep(4)
+            assert wa.messages_to(GROUP, n) == [], "«[silencio]» no se manda"
+            report.append("Grupo: Comadre escucha todo; a la charla contesta «[silencio]», que no se manda")
+            n = len(wa.sent)
+            wa.say(GROUP, jid(JUAN), "Oigan, mañana no puedo ir al fogón", name="Juan", group=True)
+            cover = wa.wait_for(lambda b: next((p for p in b.polls_to(GROUP, n) if "Quién cubre" in p["question"]), None))
+            assert cover, f"{json.dumps(wa.sent[n:], ensure_ascii=False)[-2000:]}\n{gateway.tail()}"
+            report.append(f"→ grupo [encuesta] {cover['question']} / {' · '.join(cover['options'])}")
+            said(jid(LEADER), n, "Pregunté en el grupo")
+            wa.vote(GROUP, jid("593991230009"), cover["messageId"], "🙋 Yo cubro")
+            said(GROUP, n, "Pedro cubre")
+            assert db("SELECT p.name, o.name FROM shifts s JOIN people p ON p.id = s.person_id "
+                      "JOIN people o ON o.id = s.original_id WHERE s.day = '2026-12-04'") == [("Pedro Mora", "Juan Vera")]
+            n = len(wa.sent)
+            wa.say(GROUP, jid(LEADER), "Comadre, el jueves 10 a las 9 hay capacitación de Heifer en la casa comunal",
+                   name="Rosa", group=True)
+            said(GROUP, n, "📣 Capacitación de Heifer")
+            assert db("SELECT title, starts_at FROM events") == [("Capacitación de Heifer", "2026-12-10T09:00")]
+            n = len(wa.sent)
+            assert "group_morning" in comadre("reloj", now="2026-12-04T06:45:30")
+            said(GROUP, n, "Buenos días")
 
             # 9. the assembly
             n = len(wa.sent)

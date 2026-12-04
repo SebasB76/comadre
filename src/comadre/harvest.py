@@ -8,7 +8,7 @@ commission on her quintales; a no is a dispute the leader settles in the assembl
 
 from __future__ import annotations
 
-from comadre import people
+from comadre import people, web
 from comadre.app import App, money, qq, short_date
 from comadre.config import ConfigError
 
@@ -35,18 +35,24 @@ def set_floor(app: App, actor_id: int, crop_text: str, price: float) -> str:
     return f"Precio mínimo de {crop}: {money(price)} el quintal. Una venta por debajo te llega como alerta."
 
 
-def delivery(app: App, actor_id: int, woman_name: str, crop_text: str, quintales: float, weigher: str = "") -> str:
+def delivery(app: App, actor_id: int, woman_name: str, crop_text: str, quintales: float, weigher: str = "",
+             photo: str = "") -> str:
     owner = people.find(app.store, woman_name, people.WOMAN)
     crop = crop_of(app, crop_text)
     if quintales <= 0:
         raise ConfigError("La cantidad tiene que ser mayor que cero.")
     delivery_id = app.store.run("INSERT INTO deliveries (owner_id, crop, quintales, weigher, at) VALUES (?, ?, ?, ?, ?)",
                                 owner["id"], crop, quintales, weigher, app.now.isoformat(timespec="seconds"))
+    if photo:
+        app.store.run("INSERT INTO evidence (kind, ref_id, path, at, by_id) VALUES ('delivery', ?, ?, ?, ?)",
+                      delivery_id, photo, app.now.isoformat(timespec="seconds"), actor_id)
     app.store.log(app.now, actor_id, "delivery", delivery=delivery_id, owner=owner["id"], crop=crop, qq=quintales,
-                  weigher=weigher)
+                  weigher=weigher, photo=bool(photo))
+    url = web.link(app, owner, "harvest")
     receipt = (f"🧾 *Recibo #{delivery_id}*\n{short_date(app.today)}: {qq(quintales)} de {crop} a tu nombre, "
                f"{owner['name']}." + (f"\nPesó: {weigher}." if weigher else "") +
-               f"\nTienes {qq(stock(app, owner['id'], crop))} de {crop} por vender.")
+               f"\nTienes {qq(stock(app, owner['id'], crop))} de {crop} por vender." +
+               (f"\n\nMira tu cosecha: {url}" if url else ""))
     app.msg.text(owner, receipt)
     app.msg.poll(owner, "¿Está bien el recibo?", [("✅ Está bien", f"delivery:ok:{delivery_id}"),
                                                   ("❌ No es así", f"delivery:wrong:{delivery_id}")],
@@ -96,11 +102,9 @@ def sale(app: App, actor_id: int, seller_name: str, crop_text: str, quintales: f
     for owner_id, amount_qq in parts.items():
         owner = people.get(app.store, owner_id)
         amount = round(amount_qq * price, 2)
-        app.msg.poll(owner, f"💰 {seller['name']} vendió {qq(amount_qq)} de tu {crop} a {money(price)} el quintal"
-                            f"{f' a {buyer}' if buyer else ''}: te toca {money(amount)}. ¿Te llegó la plata?",
-                     [("✅ Me llegó", f"part:paid:{sale_id}:{owner_id}"),
-                      ("❌ No me llegó", f"part:disputed:{sale_id}:{owner_id}")],
-                     kind="payment", voters=[owner_id])
+        _ask_paid(app, owner, sale_id, f"💰 {seller['name']} vendió {qq(amount_qq)} de tu {crop} a {money(price)} el "
+                                       f"quintal{f' a {buyer}' if buyer else ''}: te toca {money(amount)}. "
+                                       "¿Te llegó la plata?")
     lead = people.leader(app.store)
     if below and lead:
         app.msg.text(lead, f"⚠️ {seller['name']} vendió {qq(quintales)} de {crop} a {money(price)} el quintal, por "
@@ -203,14 +207,38 @@ def remind_unanswered(app: App) -> int:
     for row in rows:
         if not app.store.fire_once("payment-reminder", f"{row['sale_id']}:{row['owner_id']}", app.now):
             continue
-        owner = people.get(app.store, row["owner_id"])
-        app.msg.poll(owner, f"Todavía no me dices: ¿te llegaron los {money(row['amount'])} de tu {row['crop']} que "
-                            f"vendió {row['seller']}?",
-                     [("✅ Me llegó", f"part:paid:{row['sale_id']}:{row['owner_id']}"),
-                      ("❌ No me llegó", f"part:disputed:{row['sale_id']}:{row['owner_id']}")],
-                     kind="payment", voters=[row["owner_id"]])
+        _ask_again(app, row)
         sent += 1
     return sent
+
+
+def _ask_paid(app: App, owner, sale_id: int, question: str) -> None:
+    """«¿Te llegó la plata?» as a poll, and her page, where the same two buttons are."""
+    app.msg.poll(owner, question, [("✅ Me llegó", f"part:paid:{sale_id}:{owner['id']}"),
+                                   ("❌ No me llegó", f"part:disputed:{sale_id}:{owner['id']}")],
+                 kind="payment", voters=[owner["id"]])
+    url = web.link(app, owner, "harvest")
+    if url:
+        app.msg.text(owner, f"Mira tu cosecha: {url}")
+
+
+def _ask_again(app: App, row) -> None:
+    _ask_paid(app, people.get(app.store, row["owner_id"]), row["sale_id"],
+              f"Todavía no me dices: ¿te llegaron los {money(row['amount'])} de tu {row['crop']} que vendió "
+              f"{row['seller']}?")
+
+
+def remind_one(app: App, actor_id: int, sale_id: int, owner_id: int) -> str:
+    """The leader asks one woman again whether her money arrived."""
+    row = app.store.one("SELECT sp.sale_id, sp.owner_id, SUM(sp.amount) amount, s.crop, p.name seller, o.name owner "
+                        "FROM sale_parts sp JOIN sales s ON s.id = sp.sale_id JOIN people p ON p.id = s.seller_id "
+                        "JOIN people o ON o.id = sp.owner_id WHERE sp.sale_id = ? AND sp.owner_id = ? "
+                        "AND sp.status = 'pending' GROUP BY sp.sale_id, sp.owner_id", sale_id, owner_id)
+    if row is None:
+        raise ConfigError("Ella ya contestó.")
+    _ask_again(app, row)
+    app.store.log(app.now, actor_id, "payment.remind", sale=sale_id, owner=owner_id)
+    return f"Le volví a preguntar a {row['owner']}."
 
 
 def status_of(app: App, woman_name: str = "") -> dict:

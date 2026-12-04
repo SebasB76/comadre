@@ -1,7 +1,7 @@
 # {{MARKER}}
 name: comadre
 version: 1.0.0
-description: "Ordena cada mensaje de WhatsApp antes que Hermes, sin el modelo: los votos de las encuestas de Comadre, los atajos (/resumen, /llegadas…), activar el grupo de la comunidad y el silencio para números que la lideresa no registró. Le dice a las herramientas quién escribe."
+description: "Ordena cada mensaje de WhatsApp antes que Hermes, sin el modelo: los votos de las encuestas de Comadre, el menú de botones para «hola», escuchar todo el grupo de la comunidad y activarlo, responder audio con audio y el silencio para números que la lideresa no registró. Le dice a las herramientas quién escribe."
 author: comadre
 kind: standalone
 provides_hooks:

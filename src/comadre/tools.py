@@ -12,7 +12,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
-from comadre import assembly, daycare, harvest, kitchen, metrics, people
+from comadre import assembly, community, daycare, harvest, kitchen, metrics, people
 from comadre.app import App, short_date
 from comadre.config import ConfigError, data_dir
 from comadre.mcp_server import Server, Tool, ToolError
@@ -24,6 +24,20 @@ EVIDENCE_MINUTES = 15
 class Session:
     def __init__(self):
         self.actor = ""
+
+
+def _ahead(text: str | None, app: App) -> date | None:
+    """«mañana», «el lunes», «12 de diciembre» or an ISO date, looking forward: what «no puedo ir el lunes» means."""
+    if not text:
+        return None
+    words = people.plain(text)
+    names = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+    first = words.replace("el ", "").split()[0] if words.strip() else ""
+    if first in names:
+        return app.today + timedelta(days=(names.index(first) + 1 - app.today.isoweekday()) % 7)
+    if words in ("pasado manana",):
+        return app.today + timedelta(days=2)
+    return _day(text, app)
 
 
 def _day(text: str | None, app: App) -> date:
@@ -66,7 +80,8 @@ def build(session: Session) -> Server:
             with App.open() as app:
                 actor = people.by_sender(app.store, *session.actor.split("|"))
                 if actor is None:
-                    raise ToolError("No sé quién escribe: solo atiendo a personas registradas por la lideresa.")
+                    raise ToolError("Este número no está registrado: no puede anotar ni ver datos de nadie. Que la "
+                                    "lideresa lo registre.")
                 if roles and not people.has(actor, *roles):
                     raise ToolError(f"{actor['name']} no puede hacer esto: es para {', '.join(roles)}.")
                 try:
@@ -201,6 +216,25 @@ def build(session: Session) -> Server:
         app.store.log(app.now, actor["id"], "message", to=target, text=a["text"])
         return f"Mandado a {target}."
 
+    def cant_make(app, actor, a):
+        return kitchen.cant_make(app, actor, _ahead(a.get("day"), app))
+
+    def cover(app, actor, a):
+        return kitchen.volunteer(app, actor, _ahead(a.get("day"), app) or app.today, a.get("task", ""))
+
+    def add_event(app, actor, a):
+        try:
+            starts = datetime.fromisoformat(a["starts_at"])
+        except ValueError:
+            raise ToolError("starts_at va como AAAA-MM-DDTHH:MM, por ejemplo 2026-12-10T09:00.") from None
+        return community.add_event(app, actor["id"], a["title"], starts, a.get("place", ""))
+
+    def cancel_event(app, actor, a):
+        return community.cancel_event(app, actor["id"], int(a["event_id"]))
+
+    def events(app, actor, a):
+        return community.upcoming(app)
+
     def survey(app, actor, a):
         sent = metrics.survey_send(app, actor["id"], a.get("period", "antes"))
         return f"Le mandé las dos preguntas del reloj de 24 horas a {sent} socias."
@@ -282,6 +316,18 @@ def build(session: Session) -> Server:
         tool("agreements", "The agreements, open first.", everyone, agreements, read_only=True),
         tool("send_message", "Send a message from the leader: to «grupo» (the community group), «socios», «socias», "
              "or one person by name.", (LEADER,), send_message, {"to": S, "text": S}, ["to", "text"]),
+        tool("cant_make_shift", "The person talking cannot do their own shift (on day, if they said which: «mañana», "
+             "«el lunes»). Comadre asks the group who covers and tells the leader.", (MAN, LEADER), cant_make,
+             {"day": S}),
+        tool("cover_shift", "The person talking offers to cover a shift someone could not do (day, task leña|agua|ollas "
+             "if said). The first to offer gets it.", (MAN, LEADER), cover, {"day": S, "task": S}),
+        tool("add_event", "A community event someone announced (a training, a fair, a minga, a visit, a meeting): title, "
+             "starts_at as YYYY-MM-DDTHH:MM, place. Comadre announces it in the group and reminds the day before and "
+             "that morning. Only record what was actually announced, with its date and time.", everyone, add_event,
+             {"title": S, "starts_at": S, "place": S}, ["title", "starts_at"]),
+        tool("cancel_event", "Cancel an event by its id (see events); the group is told.", (LEADER,), cancel_event,
+             {"event_id": S}, ["event_id"]),
+        tool("events", "The coming community events.", everyone, events, read_only=True),
         tool("send_survey", "Send the «24-hour clock» survey to every woman: period antes (week 0) or despues.",
              (LEADER,), survey, {"period": S}),
         tool("hours_recovered", "Hours the women got back that week, the survey before and after, and the paid "

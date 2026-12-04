@@ -12,12 +12,13 @@ import os
 import time
 from datetime import datetime, timedelta
 
-from comadre import assembly, daycare, harvest, kitchen
+from comadre import assembly, community, daycare, harvest, kitchen
 from comadre.app import App
 from comadre.whatsapp import SendError
 
 log = logging.getLogger(__name__)
 TICK = 20
+KITCHEN_DAYS_ONLY = {"daycare_arrivals", "lunch_poll", "lunch_count", "shift_check", "daycare_close", "shift_verify"}
 
 
 def _close_and_remind(app: App) -> None:
@@ -36,6 +37,8 @@ JOBS = {
     "shift_reminder": _close_and_remind,
     "leader_preview": assembly.preview,
     "assembly": assembly.send,
+    "group_morning": community.morning,
+    "group_evening": community.evening,
 }
 
 
@@ -44,6 +47,8 @@ def due(app: App, at: datetime) -> list[str]:
     jobs = []
     for name, slot in app.cfg.schedule.items():
         if name not in JOBS or (slot.weekday and slot.weekday != at.isoweekday()):
+            continue
+        if name in KITCHEN_DAYS_ONLY and at.isoweekday() not in app.cfg.days:
             continue
         if at.time() >= slot.at:
             jobs.append(name)

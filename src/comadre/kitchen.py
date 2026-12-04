@@ -101,10 +101,13 @@ def _ask_cover(app: App, shift) -> None:
         app.msg.poll(man, f"Falta quien haga {label(shift['task'])} {when} en el fogón. ¿Puedes cubrir?",
                      [("🙋 Yo cubro", f"shift:cover:{shift['id']}"), ("No puedo", "noop")],
                      kind="cover", voters=[man["id"]])
+    from comadre import community
+    community.ask_cover(app, shift, when)
     lead = people.leader(app.store)
     if lead:
-        app.msg.text(lead, f"⚠️ {shift['name']} no confirmó {label(shift['task'])} {when}. "
-                           f"Les pregunté a {len(others)} socios quién cubre.")
+        said = "no puede hacer" if shift["status"] == "declined" else "no confirmó"
+        asked = "Pregunté en el grupo" if community.active(app) else f"Les pregunté a {len(others)} socios"
+        app.msg.text(lead, f"⚠️ {shift['name']} {said} {label(shift['task'])} {when}. {asked} quién cubre.")
 
 
 def check(app: App) -> int:
@@ -165,6 +168,8 @@ def on_vote(app: App, action: list[str], voter) -> str | None:
         lead = people.leader(app.store)
         if lead:
             app.msg.text(lead, f"🙋 {voter['name']} cubre {what} (le tocaba a {shift['name']}).")
+        from comadre import community
+        community.covered(app, voter, what)
         return f"¡Gracias, {people.first_name(voter)}! {what} queda a tu nombre."
     if verb == "done":
         if shift["status"] != "done":
@@ -275,3 +280,31 @@ def week_view(app: App, start: date) -> list[dict]:
                          "LEFT JOIN people o ON o.id = s.original_id WHERE s.day BETWEEN ? AND ? ORDER BY s.day, s.task",
                          start.isoformat(), (start + timedelta(days=6)).isoformat())
     return [dict(r) for r in rows]
+
+
+def own_shift(app: App, person, day: date | None = None):
+    """The person's next pending or confirmed shift (on `day` if given): what «no puedo ir» refers to."""
+    query = "SELECT s.*, p.name FROM shifts s JOIN people p ON p.id = s.person_id WHERE s.person_id = ? AND s.day >= ? " \
+            "AND s.status IN ('scheduled', 'confirmed')"
+    args = [person["id"], app.today.isoformat()]
+    if day:
+        query += " AND s.day = ?"
+        args.append(day.isoformat())
+    return app.store.one(query + " ORDER BY s.day LIMIT 1", *args)
+
+
+def cant_make(app: App, person, day: date | None = None) -> str:
+    """«No puedo ir»: every shift of theirs that day goes out for cover."""
+    first = own_shift(app, person, day)
+    if first is None:
+        return "No tienes un turno pendiente" + (f" el {short_date(day)}." if day else ".")
+    return " ".join(on_vote(app, ["decline", str(s["id"])], person) or "" for s in shifts_on(app, date.fromisoformat(first["day"]))
+                    if s["person_id"] == person["id"] and s["status"] in ("scheduled", "confirmed"))
+
+
+def volunteer(app: App, person, day: date, task: str = "") -> str:
+    shifts = [s for s in shifts_on(app, day) if (not task or s["task"] == task) and (
+        s["status"] == "declined" or (s["status"] == "scheduled" and s["day"] == app.today.isoformat()))]
+    if not shifts:
+        return f"El {short_date(day)} no falta nadie" + (f" para {task}." if task else ".")
+    return on_vote(app, ["cover", str(shifts[0]["id"])], person) or ""

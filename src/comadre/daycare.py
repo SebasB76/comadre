@@ -6,14 +6,17 @@ Each child's hours there are hours its mother got back: metrics.py counts them p
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime
+from pathlib import Path
 
-from comadre import people
+from comadre import people, web
 from comadre.app import App, hhmm
-from comadre.config import ConfigError
+from comadre.config import ConfigError, data_dir
 from comadre.whatsapp import MAX_OPTIONS
 
 OTHER = "other"
+PHOTO_MAX = 2 * 1024 * 1024
 
 
 def add_child(app: App, actor_id: int, name: str, family_name: str, pickups: list[str]) -> str:
@@ -80,6 +83,10 @@ def arrivals_poll(app: App) -> int:
             app.msg.poll(caregiver, f"🧸 ¿Quién llegó a la guardería?{part} Marca a cada niño cuando entre.",
                          [(_caption(c), f"child:in:{c['id']}") for c in chunk],
                          kind="arrivals", voters=[c["id"] for c in caregivers], multi=True)
+    for caregiver in caregivers:
+        url = web.link(app, caregiver, "daycare")
+        if url:
+            app.msg.text(caregiver, f"📋 O márcalos en la lista, con sus caritas: {url}")
     return len(children)
 
 
@@ -126,8 +133,9 @@ def _capacity(app: App) -> None:
                 app.msg.text(who, text)
 
 
-def check_out(app: App, actor_id: int | None, child_id: int) -> str:
-    """Marks the child as leaving and asks the caregiver who takes them (the child's list, or someone else)."""
+def check_out(app: App, actor_id: int | None, child_id: int, ask: bool = True) -> str:
+    """Marks the child as leaving and asks the caregiver who takes them (the child's list, or someone else); the
+    roll-call page asks on screen instead (`ask` False)."""
     visit = app.store.one("SELECT * FROM attendance WHERE child_id = ? AND day = ?", child_id, app.today.isoformat())
     child = app.store.one("SELECT * FROM children WHERE id = ?", child_id)
     if visit is None:
@@ -136,6 +144,8 @@ def check_out(app: App, actor_id: int | None, child_id: int) -> str:
         return f"{child['name']} ya salió a las {hhmm(visit['left_at'])}."
     app.store.run("UPDATE attendance SET left_at = ? WHERE id = ?", app.now.isoformat(timespec="seconds"), visit["id"])
     app.store.log(app.now, actor_id, "child.out", child=child_id)
+    if not ask:
+        return f"{child['name']} sale a las {hhmm(app.now)}."
     pickups = app.store.all("SELECT * FROM pickups WHERE child_id = ? ORDER BY id", child_id)
     options = [(f"{p['name']}" + (f" ({p['relation']})" if p["relation"] else ""), f"pick:{visit['id']}:{p['id']}")
                for p in pickups[:MAX_OPTIONS - 1]] + [("Otra persona", f"pick:{visit['id']}:{OTHER}")]
@@ -225,3 +235,82 @@ def today_view(app: App) -> list[dict]:
                          "FROM children c JOIN families f ON f.id = c.family_id LEFT JOIN attendance a "
                          "ON a.child_id = c.id AND a.day = ? WHERE c.active = 1 ORDER BY c.name", app.today.isoformat())
     return [dict(r) for r in rows]
+
+
+def ask_photo_consent(app: App, actor_id: int, child_id: int | None = None) -> int:
+    """Asks each mother, once per child, whether her child's photo may appear on the caregiver's list."""
+    sql = ("SELECT c.* FROM children c LEFT JOIN child_photos p ON p.child_id = c.id WHERE c.active = 1 "
+           "AND p.child_id IS NULL")
+    children = app.store.all(sql + (" AND c.id = ?" if child_id else ""), *([child_id] if child_id else []))
+    sent = 0
+    for child in children:
+        mothers = people.women_of(app.store, child["family_id"])
+        if not mothers:
+            continue
+        for mother in mothers:
+            app.msg.poll(mother, f"📷 ¿Das permiso para que la foto de {child['name']} salga en la lista de la "
+                                 "guardería? Solo la ve la cuidadora y la lideresa.",
+                         [("✅ Sí, doy permiso", f"photo:yes:{child['id']}"), ("❌ No", f"photo:no:{child['id']}")],
+                         kind="consent", voters=[m["id"] for m in mothers])
+        app.store.run("INSERT OR IGNORE INTO child_photos (child_id) VALUES (?)", child["id"])
+        app.store.log(app.now, actor_id, "photo.ask", child=child["id"])
+        sent += 1
+    return sent
+
+
+def on_photo_consent(app: App, action: list[str], voter) -> str:
+    verb, child_id = action[0], int(action[1])
+    child = app.store.one("SELECT * FROM children WHERE id = ?", child_id)
+    if child is None or child["family_id"] != voter["family_id"]:
+        return ""
+    consent = "yes" if verb == "yes" else "no"
+    app.store.run("INSERT INTO child_photos (child_id, consent, mother_id, answered_at) VALUES (?, ?, ?, ?) "
+                  "ON CONFLICT(child_id) DO UPDATE SET consent = excluded.consent, mother_id = excluded.mother_id, "
+                  "answered_at = excluded.answered_at", child_id, consent, voter["id"],
+                  app.now.isoformat(timespec="seconds"))
+    app.store.log(app.now, voter["id"], f"photo.{consent}", child=child_id)
+    if consent == "no":
+        _drop_photo(app, child_id)
+        return f"Entendido: la foto de {child['name']} no sale. En la lista aparece con sus iniciales."
+    return f"Gracias. La cuidadora puede tomarle una foto a {child['name']} para la lista. Solo la ven ella y la lideresa."
+
+
+def photo_consent(app: App, child_id: int) -> str:
+    row = app.store.one("SELECT consent FROM child_photos WHERE child_id = ?", child_id)
+    return row["consent"] if row else ""
+
+
+def photo_path(app: App, child_id: int) -> Path | None:
+    row = app.store.one("SELECT photo, consent FROM child_photos WHERE child_id = ?", child_id)
+    if not row or row["consent"] != "yes" or not row["photo"]:
+        return None
+    path = Path(row["photo"])
+    return path if path.is_file() else None
+
+
+def save_photo(app: App, actor_id: int, child_id: int, jpeg: bytes) -> str:
+    """Only with the mother's yes; the file lives in the data folder and is served only behind the caregiver's or
+    the leader's link."""
+    child = app.store.one("SELECT * FROM children WHERE id = ?", child_id)
+    if child is None:
+        raise ConfigError("Ese niño no está en la lista.")
+    if photo_consent(app, child_id) != "yes":
+        raise ConfigError(f"La mamá de {child['name']} todavía no da permiso para su foto.")
+    if not jpeg.startswith(b"\xff\xd8") or len(jpeg) > PHOTO_MAX:
+        raise ConfigError("La foto no se pudo leer. Prueba otra vez.")
+    folder = data_dir() / "fotos" / "ninos"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{child_id}-{secrets.token_hex(6)}.jpg"
+    path.write_bytes(jpeg)
+    _drop_photo(app, child_id)
+    app.store.run("UPDATE child_photos SET photo = ?, photo_at = ? WHERE child_id = ?", str(path),
+                  app.now.isoformat(timespec="seconds"), child_id)
+    app.store.log(app.now, actor_id, "photo.save", child=child_id)
+    return f"Foto de {child['name']} guardada."
+
+
+def _drop_photo(app: App, child_id: int) -> None:
+    row = app.store.one("SELECT photo FROM child_photos WHERE child_id = ?", child_id)
+    if row and row["photo"]:
+        Path(row["photo"]).unlink(missing_ok=True)
+        app.store.run("UPDATE child_photos SET photo = NULL, photo_at = NULL WHERE child_id = ?", child_id)

@@ -61,9 +61,21 @@ CREATE TABLE IF NOT EXISTS agreements (
 CREATE TABLE IF NOT EXISTS survey (
     id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id), period TEXT NOT NULL,
     question TEXT NOT NULL, hours REAL NOT NULL, at TEXT NOT NULL, UNIQUE (person_id, period, question));
+CREATE TABLE IF NOT EXISTS day_clock (
+    person_id INTEGER NOT NULL REFERENCES people(id), period TEXT NOT NULL, hours TEXT NOT NULL, at TEXT NOT NULL,
+    PRIMARY KEY (person_id, period));
+CREATE TABLE IF NOT EXISTS child_photos (
+    child_id INTEGER PRIMARY KEY REFERENCES children(id), consent TEXT NOT NULL DEFAULT 'asked',
+    mother_id INTEGER REFERENCES people(id), answered_at TEXT, photo TEXT, photo_at TEXT);
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref_id INTEGER NOT NULL, path TEXT NOT NULL, at TEXT NOT NULL,
+    by_id INTEGER REFERENCES people(id));
 CREATE TABLE IF NOT EXISTS polls (
     id TEXT PRIMARY KEY, chat TEXT NOT NULL, kind TEXT NOT NULL, voters TEXT NOT NULL, options TEXT NOT NULL,
     multi INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY, title TEXT NOT NULL, starts_at TEXT NOT NULL, place TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES people(id), created_at TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS fired (job TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (job, key));
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS outbox (

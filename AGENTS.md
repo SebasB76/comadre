@@ -16,9 +16,13 @@ same Coolify app, the same WhatsApp number and the same model key. None of the E
   profile routing. `comadre hermes` (each boot, `deploy/boot.sh`) writes its config.yaml, .env, SOUL.md, the
   `comadre` skill and the plugin.
 - `hermes/plugins/comadre/` sorts every WhatsApp message before Hermes does, without the model. It silences unknown
-  numbers, runs poll votes (`comadre voto`) and shortcuts (`comadre comando`), and turns on the community group. It
-  also sets `_actor` on every tool call from the gateway's session, so tools know who is talking and the model cannot
-  fake it.
+  numbers, runs poll votes (`comadre voto`), answers «hola» with the role's menu of buttons (`menu.py`, through
+  `comadre comando`), and turns on the community group. Comadre hears every message in that group and the model
+  answers `[silencio]` when it has nothing to add; the plugin never sends that. A voice note gets a voice note back.
+  It also sets `_actor` on every tool call from the gateway's session, so tools know who is talking and the model
+  cannot fake it.
+- What Comadre posts in the group on her own (`community.py`): the day's shifts and events at 6:45, thanks and
+  tomorrow at 17:30, a «¿Quién cubre?» poll when a shift is free, event announcements. Never one person's money.
 - The model's tools are `comadre mcp` (`src/comadre/tools.py`). Each tool checks the caller's roles.
 - What happens at a set time runs in the s6 service `comadre-reloj` (`clock.py`), never through the model. Each job
   runs once per slot (the `fired` table).
@@ -60,6 +64,7 @@ same Coolify app, the same WhatsApp number and the same model key. None of the E
 
 - Code, comments and docs are English. Spanish only in what a person reads on WhatsApp or in the panel, and in
   `hermes/SOUL.md` and `hermes/SKILL.md`, which shape what the bot says.
-- A vote, a shortcut and anything scheduled never call the model.
+- A vote, a menu tap and anything scheduled never call the model. Nobody types commands: no «/…» in what
+  people read.
 - Each tool checks roles. Never let the model choose who is acting.
 - No unit tests: the E2E is the test.

@@ -1,7 +1,8 @@
-"""The leader's panel and the operator's remote access, one small HTTP server (`comadre panel`, port 8787).
+"""The leader's panel, the people's pages and the operator's remote access, one small HTTP server (`comadre panel`,
+port 8787).
 
-- /p/<PANEL_KEY>: the leader's page, opened from WhatsApp: today's shifts and daycare, harvest waiting for the women's
-  answer, agreements, the week's summary and the audit log. Without the key, every path is a 404.
+- /p/<PANEL_KEY>: the leader's panel (web/leader.py), opened from WhatsApp; /p/<PANEL_KEY>/datos.json is its data.
+- /v/<token>/…: each person's pages, signed links (web/). Without a valid key or token, every path is a 404.
 - /agente/…: the operator's PC (`comadre remoto`) reads logs, runs a command, copies a file. Each request is signed with
   AGENT_KEY (HMAC over time, nonce, method, path and body), valid for two minutes and once.
 """
@@ -10,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import html
 import json
 import os
 import re
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 from comadre import assembly, daycare, harvest, kitchen, metrics, people
 from comadre.app import App, short_date
 from comadre.config import hermes_root, load_secrets, update_secrets
+from comadre.web import server as web_server
 
 HEADER = "X-Comadre-Agent"
 SKEW = 120
@@ -104,79 +105,20 @@ def snapshot(app: App) -> dict:
     }
 
 
-STATUS = {"done": ("✅", "cumplió"), "missed": ("❌", "faltó"), "confirmed": ("👍", "confirmó"),
-          "declined": ("🔁", "buscando quién cubra"), "scheduled": ("⏳", "sin confirmar")}
-
-
-def page(data: dict) -> str:
-    e = html.escape
-
-    def section(title: str, body: str) -> str:
-        return f"<section><h2>{e(title)}</h2>{body}</section>"
-
-    shifts = "".join(f"<li><span>{STATUS.get(s['status'], ('', ''))[0]}</span><b>{e(s['task'])}</b> {e(s['name'])}"
-                     f"<small>{STATUS.get(s['status'], ('', s['status']))[1]}</small></li>" for s in data["turnos_hoy"])
-    kids = "".join(
-        f"<li><span>{'🟢' if k['arrived'] and not k['left_at'] else ('👋' if k['left_at'] else '⚪')}</span>"
-        f"<b>{e(k['name'])}</b> {e(k['family'])}<small>"
-        + (f"llegó {k['arrived'][11:16]}" if k["arrived"] else "no ha llegado")
-        + (f" · salió {k['left_at'][11:16]} con {e(k['picked_by'] or '…')}" if k["left_at"] else "")
-        + (" ⚠️ fuera de su lista" if k["authorized"] == 0 else "") + "</small></li>" for k in data["guarderia"])
-    waiting = "".join(f"<li><span>⏳</span><b>{e(p['name'])}</b> {p['quintales']:g} qq de {e(p['crop'])}"
-                      f"<small>${p['amount']:.2f} · venta #{p['sale_id']}</small></li>" for p in data["por_confirmar"])
-    claims = "".join(f"<li><span>⚠️</span><b>{e(c['name'])}</b> no recibió ${c['amount']:.2f}"
-                     f"<small>venta #{c['sale_id']}</small></li>" for c in data["cosecha"]["reclamos"])
-    stock = "".join(f"<li><span>🌱</span><b>{e(s['socia'])}</b> {e(s['cultivo'])}: {s['por_vender_qq']:g} qq por vender"
-                    f"<small>cobrado ${s['cobrado']:.2f}</small></li>" for s in data["cosecha"]["socias"])
-    deals = "".join(f"<li><span>{'✅' if a['status'] == 'done' else '🤝'}</span><b>#{a['id']}</b> {e(a['text'])}"
-                    f"<small>{e(a['owner'] or 'sin responsable')}{' · ' + e(a['due']) if a['due'] else ''}</small></li>"
-                    for a in data["acuerdos"])
-    log = "".join(f"<li><small>{e(r['at'][5:16].replace('T', ' '))}</small> <b>{e(r['quien'])}</b> "
-                  f"{e(r['accion'])}</li>" for r in data["registro"])
-    demo = "".join(f"<li><small>{e(o['at'][11:16])} → …{e(o['chat'].split('@')[0][-3:])}</small> "
-                   f"{e(o['text'][:160])}</li>" for o in data["bandeja_demo"])
-    h = data["horas"]
-    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Comadre · {e(data['comunidad'])}</title>
-<style>
-:root{{--bg:#fbf7f1;--card:#fff;--ink:#2b2420;--soft:#7a6d63;--line:#eadfd3;--accent:#c2562b;--ease-out:cubic-bezier(.2,.8,.2,1)}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}}
-header{{padding:20px 16px 8px}}header h1{{margin:0;font-size:22px}}header p{{margin:4px 0 0;color:var(--soft)}}
-.stats{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:8px 16px}}
-.stat{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}}
-.stat b{{display:block;font-size:22px;color:var(--accent)}}.stat span{{font-size:13px;color:var(--soft)}}
-section{{background:var(--card);border:1px solid var(--line);border-radius:16px;margin:12px 16px;padding:14px}}
-h2{{font-size:16px;margin:0 0 8px}}ul{{list-style:none;margin:0;padding:0}}
-li{{padding:8px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}}
-li:first-child{{border-top:0}}li small{{flex-basis:100%;color:var(--soft);font-size:13px;padding-left:28px}}
-li span{{width:22px}}pre{{white-space:pre-wrap;font:14px/1.5 inherit;margin:0}}
-.empty{{color:var(--soft)}}details summary{{cursor:pointer;color:var(--soft)}}
-</style></head><body>
-<header><h1>🔥 {e(data['comunidad'])}</h1><p>{e(data['lideresa'])} · {e(data['hoy'])}</p></header>
-<div class="stats"><div class="stat"><b>{data['almuerzos_hoy']}</b><span>almuerzos hoy</span></div>
-<div class="stat"><b>{sum(1 for k in data['guarderia'] if k['arrived'] and not k['left_at'])}</b><span>niños ahora</span></div>
-<div class="stat"><b>{h['por_mujer']} h</b><span>recuperadas por mujer</span></div></div>
-{section('Turnos de hoy', f'<ul>{shifts}</ul>' if shifts else '<p class="empty">Hoy no hay turnos.</p>')}
-{section('Guardería', f'<ul>{kids}</ul>' if kids else '<p class="empty">Todavía no hay niños en la lista.</p>')}
-{section('Cosecha a su nombre', (f'<ul>{claims}{waiting}{stock}</ul>') if claims or waiting or stock else '<p class="empty">Sin entregas todavía.</p>')}
-{section('Acuerdos', f'<ul>{deals}</ul>' if deals else '<p class="empty">Sin acuerdos todavía.</p>')}
-{section('Resumen de la semana', f'<pre>{e(data["resumen"])}</pre>')}
-{section('Registro', f'<details><summary>Lo último que se anotó</summary><ul>{log}</ul></details>')}
-{section('Mensajes de la demo', f'<ul>{demo}</ul>') if demo else ''}
-</body></html>"""
-
-
 class Handler(BaseHTTPRequestHandler):
     server_version = "comadre"
 
     def log_message(self, *args) -> None:
         pass
 
-    def _send(self, status: int, body: bytes, kind: str = "application/json; charset=utf-8") -> None:
+    def _send(self, status: int, body: bytes, kind: str = "application/json; charset=utf-8",
+              headers: dict | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        headers = {"Cache-Control": "no-store", **(headers or {})}
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         if self.command != "HEAD":
@@ -191,24 +133,36 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         url = urlparse(self.path)
-        key = load_secrets().get("PANEL_KEY", "")
         if url.path.startswith("/agente/"):
             return self._agent(b"")
-        match = re.fullmatch(r"/p/([\w-]+)(/datos\.json)?", url.path)
-        if not (key and match and hmac.compare_digest(match[1], key)):
-            return self._send(404, b"no encontrado", "text/plain; charset=utf-8")
-        with App.open() as app:
-            data = snapshot(app)
-        if match[2]:
-            return self._json(data)
-        self._send(200, page(data).encode(), "text/html; charset=utf-8")
+        self._web(url, b"")
 
     def do_POST(self) -> None:
-        if not urlparse(self.path).path.startswith("/agente/"):
-            return self._send(404, b"")
-        self._agent(self._body())
+        url = urlparse(self.path)
+        if url.path.startswith("/agente/"):
+            return self._agent(self._body())
+        self._web(url, self._body())
 
     do_PUT = do_POST
+
+    def _web(self, url, body: bytes) -> None:
+        query = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        person = re.fullmatch(r"/v/([\w.-]+)((?:/[\w-]+)*)/?", url.path)
+        panel = re.fullmatch(r"/p/([\w-]+)((?:/[\w.-]+)*)/?", url.path)
+        if person:
+            prefix, token, rest = f"/v/{person[1]}", person[1], person[2]
+        elif panel:
+            key = load_secrets().get("PANEL_KEY", "")
+            if not (key and hmac.compare_digest(panel[1], key)):
+                return self._send(404, b"no encontrado", "text/plain; charset=utf-8")
+            prefix, token, rest = f"/p/{panel[1]}", None, panel[2] or "/panel"
+            if rest == "/datos.json" and self.command == "GET":
+                with App.open() as app:
+                    return self._json(snapshot(app))
+        if not (person or panel) or self.command not in ("GET", "POST"):
+            return self._send(404, b"no encontrado", "text/plain; charset=utf-8")
+        reply = web_server.handle(self.command, prefix, token, rest.strip("/").split("/") if rest else [], query, body)
+        self._send(reply.status, reply.body, reply.kind, reply.headers)
 
     def _agent(self, body: bytes) -> None:
         if not _authorized(self.headers, self.command, self.path, body):

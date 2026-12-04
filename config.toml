@@ -36,6 +36,9 @@ crops = ["cacao", "maíz"]
 
 [schedule]
 # When Comadre does each thing on its own (24 h clock, the community's time zone).
+# In the community group: the day's shifts and events in the morning, thanks and tomorrow in the evening.
+group_morning = "06:45"
+group_evening = "17:30"
 daycare_arrivals = "07:15"
 lunch_poll = "07:30"
 agreements = "08:00"

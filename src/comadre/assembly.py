@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from comadre import harvest, kitchen, metrics, people, voice
+from comadre import harvest, kitchen, metrics, people, voice, web
 from comadre.app import App, day_name, money, qq, short_date
 from comadre.config import ConfigError
 
@@ -97,6 +97,10 @@ def preview(app: App) -> str:
     app.msg.poll(lead, "¿Lo mando al grupo mañana?", [("✅ Sí, mándalo", f"assembly:send:{week}"),
                                                       ("🚫 No lo mandes", f"assembly:hold:{week}")],
                  kind="assembly", voters=[lead["id"]])
+    panel_url, assembly_url = web.link(app, lead, "panel"), web.link(app, None, "assembly")
+    if panel_url and assembly_url:
+        app.msg.text(lead, f"📊 Tu panel, para revisar y corregir: {panel_url}\n"
+                           f"📣 La página de la asamblea, para mostrarla el sábado: {assembly_url}")
     return text
 
 

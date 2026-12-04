@@ -298,8 +298,10 @@ def cant_make(app: App, person, day: date | None = None) -> str:
     first = own_shift(app, person, day)
     if first is None:
         return "No tienes un turno pendiente" + (f" el {short_date(day)}." if day else ".")
-    return " ".join(on_vote(app, ["decline", str(s["id"])], person) or "" for s in shifts_on(app, date.fromisoformat(first["day"]))
+    done = " ".join(on_vote(app, ["decline", str(s["id"])], person) or "" for s in shifts_on(app, date.fromisoformat(first["day"]))
                     if s["person_id"] == person["id"] and s["status"] in ("scheduled", "confirmed"))
+    from comadre import community
+    return done + (" Ya pregunté en el grupo quién cubre: no lo repitas." if community.active(app) else "")
 
 
 def volunteer(app: App, person, day: date, task: str = "") -> str:

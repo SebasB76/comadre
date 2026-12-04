@@ -219,6 +219,8 @@ class _WhatsAppHandler(_Quiet):
             return self._json(503, {"error": "Not connected to WhatsApp"})
         if path in bridge.missing:
             return self._json(404, {"error": f"Cannot POST /{path}"})
+        if path == "send-poll" and len(payload.get("options") or []) < 2:  # as WhatsApp refuses it
+            return self._json(400, {"error": "at least two poll options are required"})
         if path == "send-url-button":  # read like any message; the button is its buttonText and url
             payload = {**payload, "message": payload.get("text", "")}
         with bridge.lock:

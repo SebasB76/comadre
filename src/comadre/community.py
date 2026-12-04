@@ -101,7 +101,8 @@ def ask_cover(app: App, shift, when: str) -> None:
         [m["id"] for m in people.active(app.store, people.MAN) if m["id"] != shift["person_id"]]
     app.msg.poll("grupo", f"🙋 Falta quien haga {kitchen.label(shift['task'])} {when} en el fogón. ¿Quién cubre? "
                           "El primero que toque se queda con el turno.",
-                 [("🙋 Yo cubro", f"shift:cover:{shift['id']}")], kind="cover", voters=men)
+                 [("🙋 Yo cubro", f"shift:cover:{shift['id']}"), ("Esta vez no puedo", "noop")], kind="cover",
+                 voters=men)
 
 
 def covered(app: App, voter, what: str) -> None:
@@ -117,6 +118,7 @@ def add_event(app: App, actor_id: int | None, title: str, starts_at: datetime, p
     event = app.store.one("SELECT * FROM events WHERE id = ?", event_id)
     if active(app):
         app.msg.text("grupo", f"{_event_line(event)} Se los recuerdo el día antes y esa mañana.")
+        return f"Evento #{event_id} anotado y ya anunciado en el grupo: no lo repitas (en el grupo contesta [silencio])."
     return f"Evento #{event_id} anotado: {title}, {short_date(starts_at.date())} a las {hhmm(starts_at)}."
 
 

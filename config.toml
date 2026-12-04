@@ -1,0 +1,49 @@
+# Comadre's settings. The server reads this file from the repo on every boot: change it, commit, redeploy.
+
+[model]
+# The server's COMADRE_PROVIDER / COMADRE_MODEL (or Vinci's VINCI_PROVIDER / VINCI_MODEL) win over these.
+provider = "deepseek"
+name = "deepseek-flash"
+
+[community]
+name = "Fogón Común"
+timezone = "America/Guayaquil"
+# A number typed as «099…» gets this country code.
+country_code = "593"
+
+[kitchen]
+# The men's tasks at the fogón, one person per task and day.
+tasks = ["leña", "agua", "ollas"]
+# Days the fogón cooks (1 = Monday … 7 = Sunday).
+days = [1, 2, 3, 4, 5, 6]
+# Hours a woman stops cooking for each day her family eats at the fogón (the deck's estimate: ~1.5 h a day).
+lunch_hours_saved = 1.5
+# Days a gas cylinder lasts until the fogón has its own history.
+gas_cylinder_days = 6
+
+[daycare]
+# More children than this per caregiver on duty sends an alert.
+children_per_caregiver = 8
+
+[harvest]
+# Paid per quintal to the man who sells, once each woman confirms her money arrived.
+seller_commission_per_qq = 1.00
+# The leader's share, per quintal, from the same sales.
+leader_commission_per_qq = 0.25
+# Below this price per quintal a sale is flagged to the leader (USD). Maize: MAG's 2026 floor.
+floor_price = { "maíz" = 17.45 }
+crops = ["cacao", "maíz"]
+
+[schedule]
+# When Comadre does each thing on its own (24 h clock, the community's time zone).
+daycare_arrivals = "07:15"
+lunch_poll = "07:30"
+agreements = "08:00"
+lunch_count = "10:00"
+shift_check = "09:00"
+daycare_close = "14:00"
+shift_verify = "14:30"
+shift_reminder = "19:00"
+# The weekly summary: the leader reviews it the day before the assembly, the group gets it that morning.
+leader_preview = "fri 18:00"
+assembly = "sat 08:00"

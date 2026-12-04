@@ -1,0 +1,36 @@
+[project]
+name = "comadre"
+version = "0.1.0"
+description = "Comadre: the WhatsApp assistant of a community leader running a shared kitchen, a daycare and harvest sales in the women's name"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31",
+    "PyYAML>=6.0",
+    "edge-tts==7.3.1",
+]
+
+[project.scripts]
+comadre = "comadre.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/comadre"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+extend-exclude = ["artifacts"]
+
+[tool.ruff.lint]
+select = ["F", "E9"]

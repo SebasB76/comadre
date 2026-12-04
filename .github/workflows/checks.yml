@@ -1,0 +1,10 @@
+name: checks
+on: [pull_request, push]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx ruff check .
+      - run: uv sync --frozen && uv run python -c "import comadre.cli, comadre.tools, comadre.panel"

@@ -1,0 +1,5 @@
+#!/command/with-contenv sh
+# What Comadre does on its own at the times in config.toml [schedule] (comadre/clock.py), as the hermes user.
+export HOME=/opt/data
+cd /opt/data || exit 1
+exec s6-setuidgid hermes /opt/comadre/.venv/bin/comadre reloj --servicio

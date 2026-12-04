@@ -1,0 +1,6 @@
+#!/command/with-contenv sh
+# The leader's panel and the operator's signed /agente/ routes on port 8787 (comadre/panel.py). Without the
+# PANEL_KEY link or a signed request, every path is a 404.
+export HOME=/opt/data
+cd /opt/data || exit 1
+exec s6-setuidgid hermes /opt/comadre/.venv/bin/comadre panel --host 0.0.0.0 --puerto 8787

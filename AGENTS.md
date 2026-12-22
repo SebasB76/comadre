@@ -10,7 +10,15 @@ There is one maintainer, called "the captain" here, as in Vinci.
 It reuses Vinci's skeleton (`SebasB76/vinci`): the Hermes Agent image, Hermes' WhatsApp bridge, polls as buttons, the
 same Coolify app, the same WhatsApp number and the same model key. None of the ESPOL code is in this repo.
 
-## How it works
+## Status (2026-12-21)
+
+- **Comadre is not deployed.** The Coolify app, volume and WhatsApp number it took from Vinci went to Anton
+  (`SebasB76/anton`) on 2026-12-07. Pressing Redeploy there, or changing that app's source, touches Anton.
+- `comadre remoto` has no live Comadre to reach. Its data was moved aside in that volume, under
+  `/opt/data/legacy-<date>/`, and not deleted.
+- Bringing it back is the captain's decision. `docs/deploy.md` describes the switch from Vinci, not from Anton.
+
+## How it works when deployed
 
 - One container on Coolify runs one Hermes gateway, in Hermes' **default profile**: one number, one profile, no
   profile routing. `comadre hermes` (each boot, `deploy/boot.sh`) writes its config.yaml, .env, SOUL.md, the
@@ -44,6 +52,8 @@ same Coolify app, the same WhatsApp number and the same model key. None of the E
 | `demo.py` | the made-up community and `comadre simular` |
 
 ## Done means
+
+While Comadre is not deployed (see Status), stop after step 3 and say that the change was not run live.
 
 1. Branch, then a PR against `main` with a conventional commit title.
 2. If behavior changed, extend `tests/e2e/test_e2e.py` and run `uv run pytest` once at the end. It uses the real
